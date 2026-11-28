@@ -39,6 +39,10 @@ additional_redirect_urls = ["http://127.0.0.1:5173"]
 jwt_expiry = 3600
 enable_signup = true
 
+# Local development only. Production must restore email confirmation.
+[auth.email]
+enable_confirmations = false
+
 [edge_runtime]
 enabled = true
 policy = "per_worker"
@@ -46,3 +50,6 @@ inspector_port = 8083
 
 [analytics]
 enabled = false
+
+[functions.api]
+verify_jwt = true

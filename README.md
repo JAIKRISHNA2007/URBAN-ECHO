@@ -2,7 +2,7 @@
 
 This repository currently contains the common foundation for one mobile-first React application shared by residents and authorized Gram Panchayat staff. `PROJECT_SPEC.md` is canonical; `AGENTS.md` summarizes the operating rules.
 
-The foundation includes the application shell, shared design tokens, bilingual i18n setup, planned-route registry, typed API boundary, canonical Zod contracts, deterministic fixtures, Supabase local configuration, PWA generation, tests and CI. Citizen workflows, staff workflows, database migrations and AI behavior are intentionally not implemented yet.
+The foundation includes the application shell, shared design tokens, bilingual i18n setup, planned-route registry, typed API boundary, canonical Zod contracts, deterministic fixtures, Supabase local configuration, PWA generation, tests and CI. The backend branch also includes the Stage 1 database migrations, fictional database seed and database tests. Citizen and staff workflows, API handlers and AI behavior are still planned.
 
 ## Required runtimes
 
@@ -37,14 +37,14 @@ Run `npm run contracts:sync` after an approved change under `src/shared/contract
 
 ## Local Supabase
 
-No remote Supabase project is created or linked. When Docker is available, use only the local project:
+These repository commands target the isolated local project when Docker is available:
 
 ```powershell
 npm run supabase -- start
-npm run supabase -- functions serve
+npm run supabase -- test db
 ```
 
-`supabase db reset` is allowed only for the local instance. The migration and seed directories are deliberately empty of domain schema/data until the backend owner submits the reviewed canonical migration.
+Use `npm run supabase -- db reset --local` when you need to recreate the disposable local database and rerun the migrations and fictional seed. See [database tests](supabase/tests/README.md) for coverage and setup.
 
 ## Module ownership
 

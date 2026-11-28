@@ -22,7 +22,7 @@ import {
   statusSchema,
   uuidSchema,
   visibilitySchema,
-} from './domain';
+} from './domain.ts';
 
 const emptyPayloadSchema = z.object({}).strict();
 const paginationFields = {

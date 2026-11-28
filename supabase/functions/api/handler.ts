@@ -1,0 +1,170 @@
+import { z } from 'zod';
+
+import {
+  actionContracts,
+  createRequestSchema,
+  resultSchema,
+} from '../_shared/contracts/api.ts';
+
+const actions = [
+  'me',
+  'join_village',
+  'profile_update',
+  'admin_staff_list',
+  'admin_membership_set',
+] as const;
+type Action = (typeof actions)[number];
+
+const errors = {
+  invalid_request: 400,
+  unauthenticated: 401,
+  forbidden: 403,
+  not_found: 404,
+  request_conflict: 409,
+  last_admin: 409,
+  rate_limited: 429,
+  unavailable: 503,
+} as const;
+type ErrorCode = keyof typeof errors;
+
+export interface ApiDependencies {
+  origins: ReadonlySet<string>;
+  verifyUser(token: string): Promise<string | null>;
+  sign(value: string): Promise<string>;
+  run(input: {
+    actor_id: string;
+    action_name: Action;
+    operation_id: string;
+    input: Record<string, unknown>;
+    payload_hash: string | null;
+  }): Promise<unknown>;
+}
+
+const envelope = z.object({ action: z.enum(actions) });
+const requestIdSchema = z.object({ request_id: z.uuid() });
+const maxBodyLength = 8192;
+
+async function readBody(request: Request): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('Missing request body');
+
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let length = 0;
+  let value = '';
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      length += chunk.value.byteLength;
+      if (length > maxBodyLength) throw new Error('Request too large');
+      value += decoder.decode(chunk.value, { stream: true });
+    }
+    return JSON.parse(value + decoder.decode());
+  } finally {
+    await reader.cancel();
+    reader.releaseLock();
+  }
+}
+
+export function createApiHandler(deps: ApiDependencies) {
+  return async (request: Request): Promise<Response> => {
+    const origin = request.headers.get('origin');
+    const headers = new Headers({
+      'cache-control': 'no-store',
+      vary: 'Origin',
+    });
+    if (origin && deps.origins.has(origin)) {
+      headers.set('access-control-allow-origin', origin);
+      headers.set('access-control-allow-methods', 'POST, OPTIONS');
+      headers.set(
+        'access-control-allow-headers',
+        'authorization, apikey, content-type, x-client-info',
+      );
+    }
+
+    let requestId: string = crypto.randomUUID();
+    const failure = (code: ErrorCode) =>
+      Response.json(
+        {
+          ok: false,
+          request_id: requestId,
+          error: {
+            code,
+            message_key: `errors.${code}`,
+            retryable: code === 'unavailable' || code === 'rate_limited',
+          },
+        },
+        { status: errors[code], headers },
+      );
+
+    if (origin && !deps.origins.has(origin)) return failure('forbidden');
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers });
+    }
+    if (request.method !== 'POST') return failure('invalid_request');
+
+    let body: unknown;
+    try {
+      body = await readBody(request);
+    } catch {
+      return failure('invalid_request');
+    }
+    const id = requestIdSchema.safeParse(body);
+    if (id.success) requestId = id.data.request_id;
+
+    const token = /^Bearer ([^\s,]+)$/i.exec(
+      request.headers.get('authorization') ?? '',
+    )?.[1];
+    if (!token) return failure('unauthenticated');
+
+    try {
+      const actor = await deps.verifyUser(token);
+      if (!actor) return failure('unauthenticated');
+
+      const selected = envelope.safeParse(body);
+      if (!selected.success) return failure('invalid_request');
+      const action = selected.data.action;
+      const parsed = createRequestSchema(action).safeParse(body);
+      if (!parsed.success) return failure('invalid_request');
+
+      const input: Record<string, unknown> = { ...parsed.data.payload };
+      const name = input.display_name;
+      const code = input.enrollment_code;
+      if (
+        (typeof name === 'string' && Array.from(name).length > 100) ||
+        (typeof code === 'string' && code.length > 256)
+      ) {
+        return failure('invalid_request');
+      }
+      if (typeof code === 'string') {
+        input.enrollment_digest = `hmac-sha256:${await deps.sign(`enrollment:${code}`)}`;
+        delete input.enrollment_code;
+      }
+      const mutation = action !== 'me' && action !== 'admin_staff_list';
+      const result = await deps.run({
+        actor_id: actor,
+        action_name: action,
+        operation_id: requestId,
+        input,
+        payload_hash: mutation
+          ? await deps.sign(`receipt:${JSON.stringify(input)}`)
+          : null,
+      });
+      const problem = z.object({ error: z.string() }).safeParse(result);
+      if (problem.success && Object.hasOwn(errors, problem.data.error)) {
+        return failure(problem.data.error as ErrorCode);
+      }
+
+      const data = z.object({ data: z.unknown() }).parse(result).data;
+      const response = resultSchema(actionContracts[action].data).parse({
+        ok: true,
+        request_id: requestId,
+        data,
+      });
+      return Response.json(response, { headers });
+    } catch {
+      // Never return provider messages, SQL details, request payloads or tokens.
+      return failure('unavailable');
+    }
+  };
+}
