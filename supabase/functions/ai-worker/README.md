@@ -1,6 +1,6 @@
 # Private worker integration
 
-The worker exposes a TypeScript handler factory for a single private scheduled invocation. It currently has no listening endpoint. The composition step needs Jeevesh's verified internal authorization callback, real AiWorkerDatabasePort and quota-controlled schedule. At integration, bind Deno.serve to createWorkerHandler with those dependencies and construct geminiProvider from Edge-only secrets. Enable only when AI_ENABLED equals true and approved service quotas are in place. The HTTP body carries no target ID or credentials. A failed job recorded successfully returns 204; infrastructure/commit uncertainty returns 503. Monitor job state for provider failures.
+The worker exposes a TypeScript handler factory for a single private scheduled invocation. It currently has no listening endpoint. The composition step needs Jeevesh's verified internal authorization callback, real AiWorkerDatabasePort and quota-controlled schedule. At integration, use Deno.serve(configuredWorker(database, authorizeInternal)). The worker reads the model settings and key from the Edge environment only after an authorized, enabled invocation obtains a claim. Enable only when AI_ENABLED equals true and approved service quotas are in place. The HTTP body carries no target ID or credentials. A failed job recorded successfully returns 204; infrastructure/commit uncertainty returns 503. Monitor job state for provider failures.
 
 Run offline from the repository root with Deno 2:
 

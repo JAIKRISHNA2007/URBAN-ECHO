@@ -204,3 +204,37 @@ Deno.test(
     }
   },
 );
+
+Deno.test(
+  'configured worker defaults off and reads no secrets before authorization; missing key records manual failure',
+  async () => {
+    const { configuredWorker } = await import('./index.ts');
+    const f = fixture();
+    const request = new Request('http://localhost', { method: 'POST' });
+    const denied = configuredWorker(
+      f.db,
+      async () => false,
+      () => {
+        throw new Error('unexpected env read');
+      },
+    );
+    assert.equal((await denied(request)).status, 403);
+    const disabled = configuredWorker(
+      f.db,
+      async () => true,
+      (key) => {
+        assert.equal(key, 'AI_ENABLED');
+        return undefined;
+      },
+    );
+    assert.equal((await disabled(request)).status, 204);
+    const missing = configuredWorker(
+      f.db,
+      async () => true,
+      (key) => (key === 'AI_ENABLED' ? 'true' : undefined),
+    );
+    assert.equal((await missing(request)).status, 204);
+    assert.equal(f.failures[0].error_code, 'provider_config');
+    assert.equal(f.failures[0].retryable, false);
+  },
+);

@@ -3,7 +3,11 @@ import type {
   CompleteAiJobInput,
 } from '../_shared/contracts/ports.ts';
 import { addReviewFlags, permittedEvidence } from '../_shared/ai/evidence.ts';
-import { ProviderError, type TriageProvider } from '../_shared/ai/provider.ts';
+import {
+  geminiProvider,
+  ProviderError,
+  type TriageProvider,
+} from '../_shared/ai/provider.ts';
 
 // One invocation, one lease. The database owns atomic claim, retry scheduling and fencing.
 export async function runOne(
@@ -96,4 +100,24 @@ export function createWorkerHandler(deps: WorkerDependencies) {
       return reply(503);
     }
   };
+}
+
+// Supply the two backend-owned adapters from the eventual Deno.serve entry point.
+// Read secrets only after authorization, the enable check, and a successful claim.
+export function configuredWorker(
+  database: AiWorkerDatabasePort,
+  authorizeInternal: WorkerDependencies['authorizeInternal'],
+  env: (key: string) => string | undefined = (key) => Deno.env.get(key),
+) {
+  return createWorkerHandler({
+    database,
+    authorizeInternal,
+    enabled: () => env('AI_ENABLED') === 'true',
+    provider: () =>
+      geminiProvider({
+        apiKey: env('GEMINI_API_KEY') ?? '',
+        classifyModel: env('GEMINI_CLASSIFY_MODEL') ?? '',
+        embedModel: env('GEMINI_EMBED_MODEL') ?? '',
+      }),
+  });
 }

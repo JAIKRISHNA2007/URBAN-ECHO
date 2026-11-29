@@ -1,3 +1,9 @@
-# Shared AI boundary
+# Staff-review suggestions
 
-Owner: Jai Krishna S. Provider, classification, embedding, scoring and duplicate-matching modules belong here after contract review.
+evidence.ts defines triage-v1, validates ClassifyOutput using the foundation enums, and accepts the DB port's redacted description and sanitized first image. Signature checks identify JPEG, PNG or WebP. The adapter remains responsible for actual sanitization and current consent. imageHash computes exact-byte SHA-256. reuseFlags marks reuse across distinct issues for a reviewer.
+
+provider.ts uses the configured Flash model and gemini-embedding-2 through the server-only REST API. The provider receives only the supplied evidence. It returns separate normalized 768-dimensional vectors. Missing input stays null. The classification schema permits an uncertain category/severity and restricts review flags. Provider errors carry stable codes without raw response bodies.
+
+scoring.ts implements hybrid-v1 from section 8. Search starts at 100 m and expands to reported accuracy up to 200 m. This baseline treats a manual pin, unknown accuracy or accuracy over 100 m as uncertain. It treats other as an uncertain category for the conflict penalty. Rank the closest 50 eligible reports, using exact cosine clamped to [0,1] and weights 0.25/0.40/0.35 for distance/text/image. Renormalize available weights. Subtract 0.15 for a known category conflict. Omit semantic matches below 0.60 and require both modalities, reliable location and at least 0.80 for strong. A nearby item without semantic evidence is a separately labeled location-only neighbor. Prefer semantic evidence, then score, distance and stable report ID for ties. Keep one report per issue and at most five results. These prototype parameters require validation.
+
+suggestPriority returns a suggested band, score, component points, severity source and the severity-five override. Staff and AI severity five both trigger suggested urgent per section 8 even if a different verified severity supplies the numeric points. Staff controls official priority. suggestTeam requires an active team matching village and category rule. All three helpers are side-effect free. See the worker README for transaction boundaries.
