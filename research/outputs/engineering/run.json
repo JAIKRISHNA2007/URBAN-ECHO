@@ -1,0 +1,40 @@
+{
+  "dataset_kind": "synthetic_engineering",
+  "recorded_utc": "2026-11-29T01:41:46.508693+00:00",
+  "git_head": "872b620d9e98b1d797cad77f6f79775f60d6968d",
+  "evaluator_sha256": "ca5c3e4c5f0b182478c834493c82119ffeebef08479bde1f3bf69c321de62670",
+  "config_sha256": "ce758234fc2e93f48debf79ff6288318c6d319ef1addccd37b2dde11d022ee40",
+  "config": {
+    "split": "test",
+    "threshold": 0.6,
+    "dataset_sha256": "ff9a667e42601e3d4037c5256a2976afc5dcc5ed009f5ec046def79ec7cc3eac"
+  },
+  "seed": 42,
+  "weights": {
+    "geo": 0.25,
+    "text": 0.4,
+    "image": 0.35
+  },
+  "algorithm_version": "hybrid-v1",
+  "prompt_version": "triage-v1",
+  "embedding_model_id": "none: hand-specified cosine inputs",
+  "classify_model_id": "none: classification unmeasured",
+  "python": "3.12.14",
+  "versions": {
+    "numpy": "2.5.5",
+    "scikit-learn": "1.9.1",
+    "matplotlib": "3.11.2",
+    "pandas": "3.1.1"
+  },
+  "reports": 11,
+  "incidents": 6,
+  "split_category_counts": {
+    "roads": 2,
+    "drainage": 1,
+    "water_supply": 1
+  },
+  "classification": {
+    "queries": 4,
+    "observed": 0
+  }
+}
