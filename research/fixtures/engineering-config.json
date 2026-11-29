@@ -1,0 +1,5 @@
+{
+  "split": "test",
+  "threshold": 0.6,
+  "dataset_sha256": "ff9a667e42601e3d4037c5256a2976afc5dcc5ed009f5ec046def79ec7cc3eac"
+}

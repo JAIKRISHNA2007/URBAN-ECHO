@@ -189,3 +189,60 @@ Deno.test(
     assert.deepEqual(reuseFlags('a', ['a', 'b']), ['reused_image']);
   },
 );
+
+Deno.test(
+  'hybrid-v1 threshold boundaries include 0.60 and 0.80, without rounding near-misses upward',
+  () => {
+    const at = (distance: number) =>
+      rankCandidates(
+        source,
+        [
+          {
+            ...row,
+            distance_m: distance,
+            text_vector: vector(1),
+            image_vector: vector(0, 1),
+          },
+        ],
+        window,
+      ).candidates[0];
+    // With t=1 and i=0, score is 0.4 plus one quarter of geo.
+    assert.equal(at(20)?.strength, 'possible');
+    assert.equal(at(20.01), undefined);
+    const all = (distance: number) =>
+      rankCandidates(source, [{ ...row, distance_m: distance }], window)
+        .candidates[0];
+    assert.equal(all(80)?.strength, 'strong');
+    assert.equal(all(80.01)?.strength, 'possible');
+  },
+);
+
+Deno.test('T09 exact integer band boundaries and full-day ageing', () => {
+  const points = (
+    support: number,
+    reporters: number,
+    hours: number,
+    level: 1 | 2 | 3 | 4 | 5,
+  ) =>
+    suggestPriority({
+      verified_severity: level,
+      suggested_severity: null,
+      user_severity: null,
+      unique_supporters: support,
+      unique_reporters: reporters,
+      open_age_hours: hours,
+    });
+  for (const [support, reporters, hours, level, score, band] of [
+    [2, 3, 0, 2, 34, 'low'],
+    [3, 2, 0, 2, 35, 'medium'],
+    [5, 1, 24, 3, 54, 'medium'],
+    [5, 3, 0, 3, 55, 'high'],
+    [5, 5, 24, 4, 74, 'high'],
+    [5, 4, 48, 4, 75, 'urgent'],
+  ] as const) {
+    const p = points(support, reporters, hours, level);
+    assert.deepEqual([p.priority_score, p.suggested_priority], [score, band]);
+  }
+  assert.equal(points(0, 1, 23.99, 2).age_points, 0);
+  assert.equal(points(0, 1, 24, 2).age_points, 3);
+});
