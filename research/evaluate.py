@@ -359,7 +359,7 @@ def main():
         ("errors", ["baseline", "query", "history", "error"], errors),
     ]:
         with (args.output / (name + ".csv")).open("w", newline="") as out:
-            writer = csv.writer(out)
+            writer = csv.writer(out, lineterminator="\n")
             writer.writerow(header)
             writer.writerows(values)
     all_rows = [r for r in rows if r["group"] == "all"]
