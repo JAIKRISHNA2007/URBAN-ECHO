@@ -47,7 +47,8 @@ export async function runOne(
       ...lease,
       result: addReviewFlags(result, input.category),
       model_id: provider.classifyModel,
-      embedding_model_id: provider.embedModel,
+      embedding_model_id:
+        textVector || imageVector ? provider.embedModel : null,
       text_vector: textVector,
       image_vector: imageVector,
       latency_ms: Math.round(performance.now() - start),

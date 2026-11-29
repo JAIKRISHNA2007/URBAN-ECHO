@@ -28,7 +28,9 @@ export interface TriageProvider {
   readonly classifyModel: string;
   readonly embedModel: string;
   classify(evidence: SafeEvidence): Promise<ClassifyOutput>;
-  embed(part: string | NonNullable<SafeEvidence['image']>): Promise<number[]>;
+  embed(
+    part: string | NonNullable<SafeEvidence['image']>,
+  ): Promise<number[] | null>;
 }
 
 function imagePart(image: NonNullable<SafeEvidence['image']>) {
@@ -177,6 +179,12 @@ export function geminiProvider(
       return parsed.data;
     },
     async embed(part) {
+      // Embedding 2 accepts JPEG and PNG. Flash classification also accepts WebP.
+      if (
+        typeof part !== 'string' &&
+        !['image/jpeg', 'image/png'].includes(part.mimeType)
+      )
+        return null;
       const raw = await request(config.embedModel, 'embedContent', {
         model: 'models/' + config.embedModel,
         content: {

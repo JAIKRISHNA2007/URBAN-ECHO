@@ -51,7 +51,7 @@ Deno.test(
     assert.deepEqual(await provider.classify(evidence), result);
     const unit = await provider.embed(evidence.text!);
     await provider.embed(evidence.image!);
-    assert.deepEqual(unit.slice(0, 2), [0.6, 0.8]);
+    assert.deepEqual(unit?.slice(0, 2), [0.6, 0.8]);
     const [triage, text, image] = calls.map((c) => JSON.parse(c.body));
     assert.equal(triage.contents[0].parts.length, 2);
     assert.equal(triage.generationConfig.responseMimeType, 'application/json');

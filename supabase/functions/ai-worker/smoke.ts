@@ -19,6 +19,7 @@ if (import.meta.main) {
   const text = 'Fictional demo: the streetlight has gone dark.';
   await provider.classify({ text, image: null });
   const vector = await provider.embed(text);
+  if (!vector) throw new Error('Missing text embedding.');
   console.log(
     JSON.stringify({
       classify_model: provider.classifyModel,

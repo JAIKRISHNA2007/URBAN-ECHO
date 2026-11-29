@@ -238,3 +238,64 @@ Deno.test(
     assert.equal(f.failures[0].retryable, false);
   },
 );
+
+Deno.test(
+  'photo-only WebP reaches classification and completes without an unsupported embedding call',
+  async () => {
+    const { geminiProvider } = await import('../_shared/ai/provider.ts');
+    const f = fixture();
+    f.db.getAiInput = async () => ({
+      ...input,
+      redacted_description: null,
+      sanitized_image_bytes: new Uint8Array([
+        82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80,
+      ]),
+    });
+    let calls = 0;
+    const provider = geminiProvider(
+      {
+        apiKey: 'fixture-only',
+        classifyModel: 'gemini-3.6-flash',
+        embedModel: 'gemini-embedding-2',
+      },
+      async (url, init) => {
+        calls++;
+        assert.ok(String(url).endsWith(':generateContent'));
+        assert.equal(
+          JSON.parse(String(init?.body)).contents[0].parts[0].inlineData
+            .mimeType,
+          'image/webp',
+        );
+        return Response.json({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      category: null,
+                      severity: null,
+                      explanation: 'Needs review.',
+                      review_flags: [],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      },
+    );
+    assert.equal(await runOne(f.db, () => provider), 'completed');
+    assert.equal(calls, 1);
+    assert.deepEqual(
+      [
+        f.writes[0].text_vector,
+        f.writes[0].image_vector,
+        f.writes[0].embedding_model_id,
+      ],
+      [null, null, null],
+    );
+  },
+);
