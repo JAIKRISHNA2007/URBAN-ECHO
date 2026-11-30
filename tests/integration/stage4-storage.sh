@@ -34,7 +34,7 @@ cleanup() {
   if [[ -f "$scratch/stack-started" ]]; then
     timeout 90s "${cli[@]}" stop --project-id urban-echo-local --no-backup > "$scratch/stop.log" 2>&1 || failed=1
   fi
-  rm -f -- supabase/functions/api/image-decoder.wasm.gz
+  rm -f -- supabase/functions/api/image-decoder.wasm.br
   rm -rf -- supabase/functions/api/decoder-assets
   rm -rf -- "$scratch"
   if (( failed )); then echo '::error::Local stack cleanup failed. The ephemeral VM will be discarded.'; fi

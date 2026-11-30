@@ -22,5 +22,11 @@ extract NOTICE NOTICE 253997f509bd6a2397b4cb33a4e6ecd671feec8c09117b03fd698e6e82
 sed -i '1i/// <reference lib="dom" />' "$scratch/index.d.ts"
 mkdir -p decoder-assets
 mv -- "$scratch"/{index.mjs,index.d.ts,LICENSE,NOTICE} decoder-assets/
-gzip -n -9 -c "$scratch/image-decoder.wasm" > "$scratch/image-decoder.wasm.gz"
-mv -- "$scratch/image-decoder.wasm.gz" image-decoder.wasm.gz
+node --input-type=module - "$scratch/image-decoder.wasm" "$scratch/image-decoder.wasm.br" <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { brotliCompressSync, constants } from 'node:zlib';
+writeFileSync(process.argv[3], brotliCompressSync(readFileSync(process.argv[2]), {
+  params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
+}));
+JS
+mv -- "$scratch/image-decoder.wasm.br" image-decoder.wasm.br

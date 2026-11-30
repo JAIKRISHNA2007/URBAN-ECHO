@@ -68,7 +68,7 @@ With the pinned CLI, use a disposable isolated stack and the fictional
 ```sh
 bash supabase/functions/api/prepare-image-decoder.sh
 deno check --config supabase/functions/api/deno.json --frozen supabase/functions/api/index.ts
-deno test --allow-read=supabase/functions/api/image-decoder.wasm.gz --config supabase/functions/api/deno.json --frozen supabase/functions/api
+deno test --allow-read=supabase/functions/api/image-decoder.wasm.br --config supabase/functions/api/deno.json --frozen supabase/functions/api
 ```
 
 The concurrent test takes a local Unix socket directory, port and fixture

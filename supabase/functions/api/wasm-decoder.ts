@@ -1,3 +1,5 @@
+import { brotliDecompressSync } from 'node:zlib';
+
 // @ts-types="./decoder-assets/index.d.ts"
 import {
   ConfigurationFiles,
@@ -21,12 +23,9 @@ async function initialize(): Promise<void> {
     <policy domain="resource" name="thread" value="1"/>
   </policymap>`;
   const asset = await Deno.readFile(
-    new URL('./image-decoder.wasm.gz', import.meta.url),
+    new URL('./image-decoder.wasm.br', import.meta.url),
   );
-  const decompressed = new Blob([asset])
-    .stream()
-    .pipeThrough(new DecompressionStream('gzip'));
-  const wasm = new Uint8Array(await new Response(decompressed).arrayBuffer());
+  const wasm = brotliDecompressSync(asset, { maxOutputLength: 15_488_888 });
   if (wasm.byteLength !== 15_488_888)
     throw new Error('Unexpected decoder asset size');
   await initializeImageMagick(wasm, configuration);
