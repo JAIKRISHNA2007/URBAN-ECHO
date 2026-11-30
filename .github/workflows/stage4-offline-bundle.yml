@@ -11,7 +11,7 @@ jobs:
       github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
       toJSON(github.event.repository.private) == 'false' &&
       github.ref == 'refs/heads/feature/backend' &&
-      github.event.before == 'd8a2cb02acca359ff49996e42d3395f4eb8766b2' &&
+      github.event.before == '6cba2be32105686a86ec34a611bcf8c6779a9192' &&
       github.event.after == github.sha &&
       toJSON(github.event.forced) == 'false' &&
       github.run_attempt == '1'
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = d8a2cb02acca359ff49996e42d3395f4eb8766b2
+          test "$(git show -s --format=%P HEAD)" = 6cba2be32105686a86ec34a611bcf8c6779a9192
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/stage4-offline-bundle.yml
           root="$(docker info --format '{{.DockerRootDir}}')"
           for path in "$PWD" "$root"; do
@@ -47,7 +47,9 @@ jobs:
             --mount "type=bind,source=$temp,target=$temp" -w "$PWD" "$image" \
             bundle --entrypoint "$PWD/supabase/functions/api/index.ts" \
             --output "$temp/output.eszip" \
-            --static "$PWD/supabase/functions/api/image-decoder.wasm"
+            --static "$PWD/supabase/functions/api/image-decoder.wasm" \
+            --static "$PWD/supabase/functions/api/decoder-assets/LICENSE" \
+            --static "$PWD/supabase/functions/api/decoder-assets/NOTICE"
           node --input-type=module - "$temp/output.eszip" <<'JS'
           import { readFileSync } from 'node:fs';
           import { createHash } from 'node:crypto';
