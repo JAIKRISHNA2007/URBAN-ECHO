@@ -1,6 +1,7 @@
 // Run manually only after confirming budget, access, and the configured models.
 // Deno's explicit network/environment permissions keep this out of ordinary test runs.
-import { geminiProvider } from '../_shared/ai/provider.ts';
+import { providerFactory } from '../_shared/ai/config.ts';
+import { classifyForJob } from './index.ts';
 
 if (import.meta.main) {
   if (
@@ -11,20 +12,10 @@ if (import.meta.main) {
     throw new Error(
       'Explicit live smoke approval and AI_ENABLED=true required.',
     );
-  const provider = geminiProvider({
-    apiKey: Deno.env.get('GEMINI_API_KEY') ?? '',
-    classifyModel: Deno.env.get('GEMINI_CLASSIFY_MODEL') ?? '',
-    embedModel: Deno.env.get('GEMINI_EMBED_MODEL') ?? '',
+  const provider = providerFactory((key) => Deno.env.get(key)).forJob();
+  const { model } = await classifyForJob(provider, {
+    text: 'Fictional demo: the streetlight has gone dark.',
+    image: null,
   });
-  const text = 'Fictional demo: the streetlight has gone dark.';
-  await provider.classify({ text, image: null });
-  const vector = await provider.embed(text);
-  if (!vector) throw new Error('Missing text embedding.');
-  console.log(
-    JSON.stringify({
-      classify_model: provider.classifyModel,
-      embedding_model: provider.embedModel,
-      dimensions: vector.length,
-    }),
-  );
+  console.log(JSON.stringify({ classify_model: model }));
 }

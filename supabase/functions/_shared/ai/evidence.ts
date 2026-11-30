@@ -101,3 +101,12 @@ export function reuseFlags(
     ? ['reused_image']
     : [];
 }
+
+export function imageBase64(image: NonNullable<SafeEvidence['image']>) {
+  let binary = '';
+  for (let offset = 0; offset < image.bytes.length; offset += 8192)
+    binary += String.fromCharCode(
+      ...image.bytes.subarray(offset, offset + 8192),
+    );
+  return btoa(binary);
+}

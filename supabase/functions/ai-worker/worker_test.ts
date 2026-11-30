@@ -299,3 +299,208 @@ Deno.test(
     );
   },
 );
+
+Deno.test(
+  'default configured worker needs only a Groq key; a spent budget pauses before the next claim',
+  async () => {
+    const f = fixture();
+    let claims = 0,
+      calls = 0;
+    const claim = f.db.claimAiJob;
+    f.db.claimAiJob = async () => {
+      claims++;
+      return claim();
+    };
+    const { configuredWorker } = await import('./index.ts');
+    const env: Record<string, string> = {
+      GROQ_API_KEY: 'fixture',
+      GROQ_MAX_REQUESTS_PER_DAY: '1',
+      AI_ENABLED: 'true',
+    };
+    const handler = configuredWorker(
+      f.db,
+      async () => true,
+      (key) => {
+        assert.ok(!key.startsWith('GEMINI'));
+        return env[key];
+      },
+      async (url) => {
+        assert.equal(new URL(String(url)).hostname, 'api.groq.com');
+        calls++;
+        return Response.json({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  category: 'roads',
+                  severity: 2,
+                  explanation: 'Fictional',
+                  review_flags: [],
+                }),
+              },
+            },
+          ],
+        });
+      },
+    );
+    const request = new Request('http://localhost', { method: 'POST' });
+    assert.equal((await handler(request)).status, 204);
+    assert.equal((await handler(request)).status, 503);
+    assert.equal(claims, 1);
+    assert.equal(calls, 1);
+    const [write] = f.writes;
+    assert.deepEqual(
+      [
+        write.model_id,
+        write.embedding_model_id,
+        write.text_vector,
+        write.image_vector,
+      ],
+      ['qwen/qwen3.8-27b', null, null, null],
+    );
+  },
+);
+
+Deno.test(
+  'Gemini failover requires opt-in and records the model that actually classified',
+  async () => {
+    const { providerFactory } = await import('../_shared/ai/config.ts');
+    for (const [status, optIn, expectedCalls] of [
+      [503, false, 1],
+      [429, true, 2],
+      [503, true, 2],
+      [403, true, 1],
+      [400, true, 1],
+    ] as const) {
+      const f = fixture();
+      const env: Record<string, string> = {
+        GROQ_API_KEY: 'groq-fixture',
+        GEMINI_API_KEY: 'gemini-fixture',
+        GEMINI_CLASSIFY_MODEL: 'gemini-3.6-flash',
+        AI_LLM_FALLBACK: optIn ? 'gemini' : 'none',
+      };
+      const hosts: string[] = [];
+      const provider = providerFactory(
+        (k) => env[k],
+        async (url, init) => {
+          const host = new URL(String(url)).hostname;
+          hosts.push(host);
+          if (host === 'api.groq.com')
+            return new Response('private body', { status });
+          assert.equal(new Headers(init?.headers).get('Authorization'), null);
+          assert.equal(
+            new Headers(init?.headers).get('x-goog-api-key'),
+            'gemini-fixture',
+          );
+          return Response.json({
+            candidates: [
+              {
+                finishReason: 'STOP',
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        category: 'roads',
+                        severity: 2,
+                        explanation: 'Fictional',
+                        review_flags: [],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        },
+      );
+      await runOne(f.db, provider.forJob);
+      assert.equal(hosts.length, expectedCalls);
+      if (expectedCalls === 2)
+        assert.deepEqual(
+          [f.writes[0].model_id, f.writes[0].embedding_model_id],
+          ['gemini-3.6-flash', null],
+        );
+      else assert.equal(f.failures.length, 1);
+    }
+  },
+);
+
+Deno.test(
+  'embedding opt-in is independent of failover; partial vectors retain only the compatible model ID',
+  async () => {
+    const { providerFactory } = await import('../_shared/ai/config.ts');
+    for (const textOk of [false, true]) {
+      const f = fixture();
+      let embeddings = 0;
+      f.db.getAiInput = async () => ({
+        ...input,
+        sanitized_image_bytes: new Uint8Array([255, 216, 255, 0]),
+      });
+      const env: Record<string, string> = {
+        GROQ_API_KEY: 'fixture',
+        AI_EMBEDDING_PROVIDER: 'gemini',
+        GEMINI_API_KEY: 'fixture',
+      };
+      const provider = providerFactory(
+        (k) => env[k],
+        async (url) => {
+          if (String(url).endsWith('completions'))
+            return Response.json({
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: {
+                    content: JSON.stringify({
+                      category: 'roads',
+                      severity: null,
+                      explanation: 'Fictional',
+                      review_flags: [],
+                    }),
+                  },
+                },
+              ],
+            });
+          assert.ok(String(url).endsWith('gemini-embedding-2:embedContent'));
+          embeddings++;
+          if (embeddings === 1 && textOk)
+            return Response.json({
+              embedding: { values: [1, ...Array(767).fill(0)] },
+            });
+          return new Response(null, { status: 429 });
+        },
+      );
+      assert.equal(await runOne(f.db, provider.forJob), 'completed');
+      const [write] = f.writes;
+      assert.equal(write.text_vector?.length ?? 0, textOk ? 768 : 0);
+      assert.equal(write.image_vector, null);
+      assert.equal(
+        write.embedding_model_id,
+        textOk ? 'gemini-embedding-2' : null,
+      );
+      assert.equal(write.model_id, 'qwen/qwen3.8-27b');
+      assert.equal(embeddings, textOk ? 2 : 1);
+    }
+  },
+);
+
+Deno.test(
+  'invalid provider switches and quota settings fail before any request',
+  async () => {
+    const { providerFactory } = await import('../_shared/ai/config.ts');
+    for (const [field, value] of [
+      ['AI_LLM_FALLBACK', 'other'],
+      ['AI_EMBEDDING_PROVIDER', 'other'],
+      ['GROQ_MAX_REQUESTS_PER_DAY', '1001'],
+      ['GROQ_CLASSIFY_MODEL', 'other'],
+    ]) {
+      const provider = providerFactory(
+        (key) => (key === field ? value : undefined),
+        async () => {
+          throw new Error('unexpected request');
+        },
+      );
+      assert.throws(provider.forJob, { message: 'provider_config' });
+    }
+  },
+);

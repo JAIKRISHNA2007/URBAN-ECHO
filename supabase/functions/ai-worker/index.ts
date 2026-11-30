@@ -2,12 +2,67 @@ import type {
   AiWorkerDatabasePort,
   CompleteAiJobInput,
 } from '../_shared/contracts/ports.ts';
-import { addReviewFlags, permittedEvidence } from '../_shared/ai/evidence.ts';
 import {
-  geminiProvider,
+  addReviewFlags,
+  permittedEvidence,
+  type SafeEvidence,
+} from '../_shared/ai/evidence.ts';
+import {
+  type Classifier,
+  type Embedder,
   ProviderError,
   type TriageProvider,
 } from '../_shared/ai/provider.ts';
+
+import { providerFactory } from '../_shared/ai/config.ts';
+
+// Use at most two classification calls, including any failover or JSON repair.
+export async function classifyForJob(
+  provider: TriageProvider,
+  evidence: SafeEvidence,
+) {
+  let classifier: Classifier = provider;
+  try {
+    return {
+      result: await classifier.classify(evidence),
+      model: classifier.classifyModel,
+    };
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    if (error.code !== 'invalid_json') {
+      if (
+        !provider.fallback ||
+        !(error.retryable || error.code === 'provider_config')
+      )
+        throw error;
+      classifier = provider.fallback();
+    }
+  }
+  return {
+    result: await classifier.classify(evidence),
+    model: classifier.classifyModel,
+  };
+}
+
+async function optionalEmbedding(
+  provider: Embedder,
+  part: Parameters<Embedder['embed']>[0] | null,
+) {
+  if (!part || !provider.embedModel) return null;
+  try {
+    return await provider.embed(part);
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      console.warn(
+        'embedding_skipped',
+        typeof part === 'string' ? 'text' : 'image',
+        error.code,
+      );
+      return null;
+    }
+    throw error;
+  }
+}
 
 // One invocation, one lease. The database owns atomic claim, retry scheduling and fencing.
 export async function runOne(
@@ -29,24 +84,13 @@ export async function runOne(
     if (!evidence.text && !evidence.image)
       throw new RangeError('insufficient_evidence');
     const provider = makeProvider();
-    let result;
-    try {
-      result = await provider.classify(evidence);
-    } catch (error) {
-      if (!(error instanceof ProviderError) || error.code !== 'invalid_json')
-        throw error;
-      result = await provider.classify(evidence);
-    }
-    const textVector = evidence.text
-      ? await provider.embed(evidence.text)
-      : null;
-    const imageVector = evidence.image
-      ? await provider.embed(evidence.image)
-      : null;
+    const { result, model } = await classifyForJob(provider, evidence);
+    const textVector = await optionalEmbedding(provider, evidence.text);
+    const imageVector = await optionalEmbedding(provider, evidence.image);
     completion = {
       ...lease,
       result: addReviewFlags(result, input.category),
-      model_id: provider.classifyModel,
+      model_id: model,
       embedding_model_id:
         textVector || imageVector ? provider.embedModel : null,
       text_vector: textVector,
@@ -82,6 +126,7 @@ export async function runOne(
 interface WorkerDependencies {
   authorizeInternal: (request: Request) => Promise<boolean>;
   enabled: () => boolean;
+  canClaim?: () => boolean;
   database: AiWorkerDatabasePort;
   provider: () => TriageProvider;
 }
@@ -95,6 +140,7 @@ export function createWorkerHandler(deps: WorkerDependencies) {
     try {
       if (!(await deps.authorizeInternal(request))) return reply(403);
       if (!deps.enabled()) return reply(204);
+      if (deps.canClaim && !deps.canClaim()) return reply(503);
       await runOne(deps.database, deps.provider);
       return reply(204);
     } catch {
@@ -109,16 +155,14 @@ export function configuredWorker(
   database: AiWorkerDatabasePort,
   authorizeInternal: WorkerDependencies['authorizeInternal'],
   env: (key: string) => string | undefined = (key) => Deno.env.get(key),
+  transport: typeof fetch = fetch,
 ) {
+  const providers = providerFactory(env, transport);
   return createWorkerHandler({
     database,
     authorizeInternal,
     enabled: () => env('AI_ENABLED') === 'true',
-    provider: () =>
-      geminiProvider({
-        apiKey: env('GEMINI_API_KEY') ?? '',
-        classifyModel: env('GEMINI_CLASSIFY_MODEL') ?? '',
-        embedModel: env('GEMINI_EMBED_MODEL') ?? '',
-      }),
+    provider: providers.forJob,
+    canClaim: providers.canClaim,
   });
 }

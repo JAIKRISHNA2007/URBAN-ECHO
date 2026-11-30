@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('foundation browser loads without contacting the private AI worker or Gemini', async ({
+test('foundation browser loads without contacting the private AI worker or either model provider', async ({
   page,
 }) => {
   const privateRequests: string[] = [];
@@ -8,7 +8,9 @@ test('foundation browser loads without contacting the private AI worker or Gemin
     const url = new URL(request.url());
     if (
       url.pathname.split('/').includes('ai-worker') ||
-      url.hostname === 'generativelanguage.googleapis.com'
+      ['api.groq.com', 'generativelanguage.googleapis.com'].includes(
+        url.hostname,
+      )
     )
       privateRequests.push(url.origin + url.pathname);
   });
