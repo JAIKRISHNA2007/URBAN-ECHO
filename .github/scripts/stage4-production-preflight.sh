@@ -15,9 +15,18 @@ const die = (message) => {
   console.error('::error::Stage 4 preflight: ' + message);
   process.exit(1);
 };
+const value = process.env.CIVIC_DB_URL;
+if (!value) die('CIVIC_DB_URL is unavailable to the URI validator');
+if (/^\s*(?:export\s+)?CIVIC_DB_URL\s*=/.test(value))
+  die('save the URI alone without a variable assignment');
+if (/^\s*["'`]|["'`]\s*$/.test(value))
+  die('save the URI without surrounding quotes or backticks');
+if (/\p{Cf}/u.test(value)) die('URI contains an invisible Unicode formatting character');
+if (/[\p{Cc}\p{Z}]/u.test(value)) die('URI contains whitespace or a control character');
+if (!value.startsWith('postgresql://')) die('URI must start with postgresql://');
 let u;
-try { u = new URL(process.env.CIVIC_DB_URL); }
-catch { die('CIVIC_DB_URL is not a valid URI'); }
+try { u = new URL(value); }
+catch { die('URI parse failed; check host and port syntax and password escaping'); }
 if (u.protocol !== 'postgresql:') die('expected postgresql URI scheme');
 if (!/^[a-z0-9.-]+\.pooler\.supabase\.com$/.test(u.hostname)) die('expected Supabase pooler hostname');
 if (u.port !== '5432') die('expected Session pooler port 5432');
