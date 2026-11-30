@@ -22,4 +22,5 @@ extract NOTICE NOTICE 253997f509bd6a2397b4cb33a4e6ecd671feec8c09117b03fd698e6e82
 sed -i '1i/// <reference lib="dom" />' "$scratch/index.d.ts"
 mkdir -p decoder-assets
 mv -- "$scratch"/{index.mjs,index.d.ts,LICENSE,NOTICE} decoder-assets/
-mv -- "$scratch/image-decoder.wasm" image-decoder.wasm
+gzip -n -9 -c "$scratch/image-decoder.wasm" > "$scratch/image-decoder.wasm.gz"
+mv -- "$scratch/image-decoder.wasm.gz" image-decoder.wasm.gz

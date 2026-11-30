@@ -20,9 +20,15 @@ async function initialize(): Promise<void> {
     <policy domain="resource" name="map" value="0"/>
     <policy domain="resource" name="thread" value="1"/>
   </policymap>`;
-  const wasm = await Deno.readFile(
-    new URL('./image-decoder.wasm', import.meta.url),
+  const asset = await Deno.readFile(
+    new URL('./image-decoder.wasm.gz', import.meta.url),
   );
+  const decompressed = new Blob([asset])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'));
+  const wasm = new Uint8Array(await new Response(decompressed).arrayBuffer());
+  if (wasm.byteLength !== 15_488_888)
+    throw new Error('Unexpected decoder asset size');
   await initializeImageMagick(wasm, configuration);
   ResourceLimits.memory = 48n * 1024n * 1024n;
   ResourceLimits.maxMemoryRequest = 32n * 1024n * 1024n;

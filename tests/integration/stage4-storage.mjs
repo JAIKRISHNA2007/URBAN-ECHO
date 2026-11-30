@@ -384,6 +384,12 @@ async function main() {
       'DIRECT_PRIVATE_READ',
     );
   }
+  if (process.env.STAGE4_CODEC_SMOKE_ONLY === 'true') {
+    console.log(
+      'PASS packaging smoke: all codecs and private signed downloads',
+    );
+    return;
+  }
   const replacement = Buffer.from(bytes);
   replacement[replacement.length - 1] ^= 1;
   for (const upsert of [false, true]) {
