@@ -43,17 +43,35 @@ JS
 pass 'pooler URI and TLS options match deployment policy'
 read -r pooler < "$temp/host"
 getent ahosts "$pooler" >"$temp/dns" 2>&1 || fail 'pooler DNS lookup failed'
-timeout 12s openssl s_client -starttls postgres -connect "$pooler:5432" \
-  -verify_hostname "$pooler" -verify_return_error -CAfile /etc/ssl/certs/ca-certificates.crt \
-  </dev/null >"$temp/tls" 2>&1 || fail 'pooler TLS handshake or certificate verification failed'
-grep -Fq 'Verify return code: 0 (ok)' "$temp/tls" || fail 'pooler TLS verification did not report success'
-pass 'pooler TLS and hostname verification'
+pass 'pooler DNS lookup'
+test -r /etc/ssl/certs/ca-certificates.crt || fail 'runner CA bundle is unavailable'
+command -v psql >/dev/null || fail 'PostgreSQL client is unavailable'
 db() {
-  PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=8 psql --dbname="$CIVIC_DB_URL" -XAtqw -v ON_ERROR_STOP=1 "$@" 2>"$temp/db.err"
+  # The validated URI requires verify-full. Disable GSS encryption so this
+  # connection must use TLS, and send the pooler hostname through SNI.
+  LC_ALL=C PGGSSENCMODE=disable PGSSLSNI=1 PGCONNECT_TIMEOUT=8 \
+    psql --dbname="$CIVIC_DB_URL" -XAtqw -v ON_ERROR_STOP=1 \
+    -c 'begin read only' "$@" -c 'rollback' 2>"$temp/db.err"
 }
-db -c 'select 1' >"$temp/connect" || fail 'database login or connectivity failed after TLS verification'
+if ! db -c 'select 1' >"$temp/connect"; then
+  # Never emit raw client output. It may contain connection details.
+  if grep -Eiq 'certificate.*(does not match|hostname mismatch)' "$temp/db.err"; then
+    fail 'pooler TLS certificate hostname mismatch'
+  elif grep -Eiq 'certificate verify failed|root certificate|unable to get.*issuer|self.signed certificate' "$temp/db.err"; then
+    fail 'pooler TLS certificate trust verification failed'
+  elif grep -Eiq 'password authentication failed|authentication failed|no password supplied' "$temp/db.err"; then
+    fail 'pooler database authentication failed'
+  elif grep -Eiq 'tenant or user not found|unsupported startup parameter' "$temp/db.err"; then
+    fail 'pooler rejected database routing or startup parameters'
+  elif grep -Eiq 'timeout expired|timed out|connection refused|network is unreachable|no route to host' "$temp/db.err"; then
+    fail 'pooler TCP connection timed out or was refused or unreachable'
+  elif grep -Eiq 'SSL error|SSL connection|SSL negotiation|does not support SSL|TLS alert|TLS handshake' "$temp/db.err"; then
+    fail 'pooler TLS negotiation failed'
+  fi
+  fail 'PostgreSQL connection or read-only connectivity query failed'
+fi
 test "$(cat "$temp/connect")" = 1 || fail 'unexpected database connectivity probe result'
-pass 'database connection authenticated'
+pass 'database connected with verified TLS certificate and hostname, authenticated login and read-only query'
 history() {
   db -c "select version || ' ' || name || ' ' || encode(sha256(convert_to(array_to_string(statements,chr(10)),'UTF8')),'hex') from supabase_migrations.schema_migrations order by version"
 }
