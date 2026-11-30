@@ -341,9 +341,12 @@ The diagnostic run confirmed `NATIVE_DECODER` for all three primary fixtures
 while text-only registration and independent Storage byte checks passed.
 The jSquash candidate was rejected. Its published sources pin libwebp to
 a 2020 revision that predates the critical WebP fix and PNG to 0.17.10.
-The backend uses `@imagemagick/magick-wasm@0.0.46` instead, pinned by the Edge
-lockfile, with ImageMagick 7.1.2-35 and the decoder asset verified by SHA-256.
-Preserve the package's Apache-2.0 license and NOTICE with its distribution.
+The backend uses the JavaScript glue and ImageMagick 7.1.2-35 x86 WASM from
+`@imagemagick/magick-wasm@0.0.46`. The preparation script pins the hashes of
+the glue, declarations, WASM, license and notices. It ships only that WASM
+build, compressed with Brotli. The runtime caps decompressed output at the
+verified original size. The package's Apache-2.0 license and NOTICE are
+included as static files.
 Only JPEG, PNG and WebP reads are permitted by the WASM policy. Delegates,
 filters, disk spill and indirect input are disabled, and preflight image
 limits still apply. The decoder rejects warnings and disposes decoded images.
@@ -351,10 +354,10 @@ limits still apply. The decoder rejects warnings and disposes decoded images.
 Before serving or bundling, run
 `bash supabase/functions/api/prepare-image-decoder.sh`. Include the generated
 WASM as a static file through the pinned CLI's local bundler and check that
-the resulting bundle fits the platform's 20 MB local bundle limit. The
-15 MB WASM asset exceeds the 5 MB server-side bundling limit. A CLI deployment
-path still requires separate approval and verification. Do not send this
-bundle through the server-side plugin deployment path.
+the resulting bundle fits the platform's 20 MB local bundle limit. Use CLI 3.4.0
+with `--use-docker` and verify Docker is running before deployment so the CLI
+uses the local bundler. Server-side bundling has a 5 MB limit. Deployment
+requires separate approval.
 
 The isolated ImageMagick run decoded and attached all three formats on Edge
 Runtime v1.79.5. Its signed-download test stopped at the harness origin
@@ -365,10 +368,43 @@ upload expiry and remains the release evidence for the Storage matrix.
 [WASM decode run](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46373015101)
 · [Full follow-up run](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46373282111)
 
-A local minified Deno build measured 916,240 bytes plus 15,488,888 bytes for
-WASM. This is a size estimate, not verification of the Supabase CLI bundle.
-The pinned build embeds ImageMagick 7.1.2-35. Review newer upstream advisories
-and confirm the restricted decode operations are outside affected paths, or
-use a patched build before production approval. The standard npm dependency
-audit does not assess native code embedded in WASM.
-[ImageMagick security advisories](https://github.com/ImageMagick/ImageMagick/security/advisories)
+The full isolated run passed, including the actual upload-token expiry.
+The packaging follow-up preserves the exact WASM and JavaScript decoder
+bytes. It verifies package size and runs a short Edge decode, attachment
+and signed download smoke test with the final static asset.
+
+#### Advisory reachability
+
+- **GHSA-4cmr-g39q-mh38.** Patch `e41876e` changes pixel-cache handlers
+  installed by `ReadStream`. The wrapper passes a byte array to
+  `MagickImage_ReadBlob`, which enters `BlobToImage` and ordinary
+  `ReadImage`. The allowed JPEG, PNG and WebP readers do not enter
+  `ReadStream` or install those handlers.
+  [Upstream patch](https://github.com/ImageMagick/ImageMagick/commit/e41876eb4ad4d2bdac696036a7d589b962ee976a)
+- **GHSA-qw9c-mq27-w844.** Patches `2c5232a` and `e02a72f` correct two
+  one-column cases in `GetQuantumExtent`: unpacked Gray at depth 10 and
+  `CbYCrYQuantum`. The wrapper reads dimensions and does not export
+  pixels. PNG's import path does call this helper, but it uses Gray,
+  GrayAlpha, RGBA, Index or RGB and normalizes supported depths to 8 or 16.
+  The JPEG and WebP read paths do not use the affected cases.
+  [First patch](https://github.com/ImageMagick/ImageMagick/commit/2c5232a5384f601329723c5b19d1dcfa0e8f69d1)
+  · [Follow-up patch](https://github.com/ImageMagick/ImageMagick/commit/e02a72fb4ba0555f6503c8c381d162760c863b7a)
+
+These two vulnerabilities were excluded by source-path review for the
+current decode-only operation. Retain the format, operation and resource
+limits. Reassess before enabling export, transformation, streaming or
+other coders. Upgrade the pinned dependency when a maintained patched WASM
+distribution is available.
+
+The offline release check ran the CLI 3.4.0 Docker bundler path on Edge Runtime
+v1.79.5 and applied the CLI's EZBR compression settings. The raw ESZip was
+19,992,824 bytes, including the verified 4,744,421-byte Brotli WASM asset.
+The would-be upload body was 6,248,187 bytes with SHA-256
+`a1c2f0ce57d7633daaea7f86653c3d12506687d2083240139749b2aa9dd4661d`.
+Both measurements were below the 20 MB local limit. No deployment request
+was sent. On that runner, pinned CLI 3.4.0 served the packaged function and
+verified JPEG, PNG and WebP decode, attachment, authorized signed downloads
+and direct private-read denial. Cleanup passed. The earlier full run covers
+the two-hour expiry and remaining Storage and workflow cases. No validation
+limits or image decoder bytes changed between those checks.
+[Offline release check](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46429119665)
