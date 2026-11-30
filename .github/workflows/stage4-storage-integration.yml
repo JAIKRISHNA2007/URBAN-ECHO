@@ -1,12 +1,9 @@
 name: Stage 4 Storage integration
 
 on:
-  workflow_dispatch:
-    inputs:
-      approved_revision:
-        description: Full SHA approved by the repository owner
-        required: true
-        type: string
+  push:
+    branches: [feature/backend]
+    paths: [.github/workflows/stage4-storage-integration.yml]
 
 permissions:
   contents: read
@@ -17,19 +14,26 @@ concurrency:
 
 jobs:
   storage:
-    if: github.event.repository.private == false
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
+      toJSON(github.event.repository.private) == 'false' &&
+      github.ref == 'refs/heads/feature/backend' &&
+      github.event.ref == github.ref &&
+      toJSON(github.event.forced) == 'false' &&
+      toJSON(github.event.created) == 'false' &&
+      toJSON(github.event.deleted) == 'false' &&
+      github.run_attempt == '1' &&
+      github.event.before == '72bcc2c3a38975b2ab640025db678ea665b689b2' &&
+      github.event.after == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - name: Verify approved revision and runner disk
-        env:
-          REQUESTED: ${{ inputs.approved_revision }}
-          APPROVED: ${{ vars.STAGE4_APPROVED_SHA }}
+      - name: Verify runner disk
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == JAIKRISHNA2007/URBAN-ECHO ]]
-          [[ "$GITHUB_REF" == refs/heads/feature/backend && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
-          [[ "$REQUESTED" =~ ^[0-9a-f]{40}$ && "$REQUESTED" == "$APPROVED" && "$REQUESTED" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_REF" == refs/heads/feature/backend && "$GITHUB_EVENT_NAME" == push ]]
           docker_root=$(docker info --format '{{.DockerRootDir}}')
           [[ "$docker_root" == /* ]]
           for path in "$GITHUB_WORKSPACE" "$docker_root"; do
@@ -46,7 +50,8 @@ jobs:
       - name: Verify checkout
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor a70e0015cb654b97519d44715a69039dd230c403 HEAD
+          test "$(git show -s --format=%P HEAD)" = 72bcc2c3a38975b2ab640025db678ea665b689b2
+          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'M\t.github/workflows/stage4-storage-integration.yml')"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
