@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 
 import { createApiHandler } from './handler.ts';
+import { createReportActions } from './report-actions.ts';
 import { createUserVerifier } from './verify-user.ts';
 
 function required(name: string): string {
@@ -48,6 +49,55 @@ for (const origin of origins) {
   }
 }
 
+const storage = db.storage.from('issue-media');
+const reportActions = createReportActions(
+  async (input) => {
+    const { data, error } = await db.rpc('civic_report_action', input);
+    if (error) throw error;
+    return data;
+  },
+  {
+    async download(path) {
+      const { data, error } = await storage.download(path, undefined, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (
+        error &&
+        !['400', '404'].includes(
+          String('statusCode' in error ? error.statusCode : ''),
+        )
+      )
+        throw error;
+      return data;
+    },
+    async signUpload(path) {
+      const { data, error } = await storage.createSignedUploadUrl(path, {
+        upsert: false,
+      });
+      if (
+        error &&
+        !['400', '409'].includes(
+          String('statusCode' in error ? error.statusCode : ''),
+        )
+      )
+        throw error;
+      return data?.token ?? null;
+    },
+    async signRead(path, seconds) {
+      const { data, error } = await storage.createSignedUrl(path, seconds);
+      if (
+        error &&
+        !['400', '404'].includes(
+          String('statusCode' in error ? error.statusCode : ''),
+        )
+      )
+        throw error;
+      return data?.signedUrl ?? null;
+    },
+  },
+  Deno.env.get('AI_ENABLED') === 'true',
+);
+
 Deno.serve(
   createApiHandler({
     origins,
@@ -63,6 +113,17 @@ Deno.serve(
       ).join('');
     },
     async run(input) {
+      if (
+        ![
+          'me',
+          'join_village',
+          'profile_update',
+          'admin_staff_list',
+          'admin_membership_set',
+        ].includes(input.action_name)
+      ) {
+        return reportActions(input);
+      }
       const { data, error } = await db.rpc('civic_auth_action', input);
       if (error) throw error;
       return data;

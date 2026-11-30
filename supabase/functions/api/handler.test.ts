@@ -151,3 +151,85 @@ Deno.test(
     assert.equal((await response.text()).includes('private data'), false);
   },
 );
+
+Deno.test(
+  'Stage 4 report requests require a JWT and canonicalize media IDs',
+  async () => {
+    const low = '30000000-0000-4000-8000-000000000001';
+    const high = '30000000-0000-4000-8000-000000000002';
+    const payload = {
+      category: 'roads',
+      description: 'Fictional road complaint',
+      location: {
+        lat: 12,
+        lng: 80,
+        accuracy_m: null,
+        source: 'manual',
+        landmark: null,
+      },
+      visibility: 'anonymous',
+      media_ids: [high, low],
+      user_severity: null,
+      ai_consent: false,
+      source_language: 'en',
+    };
+    const data = {
+      report_id: requestId,
+      reference: 'R-ABCDEF010203',
+      issue_id: actor,
+      issue_reference: 'I-ABCDEF010203',
+      status: 'received',
+      ai_status: 'disabled',
+    };
+    const { handler, calls } = setup({ data });
+    assert.equal(
+      (await handler(request('report_create', payload))).status,
+      401,
+    );
+    const response = await handler(
+      request('report_create', payload, 'verified'),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      request_id: requestId,
+      data,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].actor_id, actor);
+    assert.deepEqual(calls[0].input.media_ids, [low, high]);
+    assert.equal(calls[0].payload_hash, 'a'.repeat(64));
+  },
+);
+
+Deno.test(
+  'staff version conflicts preserve the v1 error envelope',
+  async () => {
+    const { handler } = setup({
+      error: 'stale_version',
+      detail: 'private database detail',
+    });
+    const response = await handler(
+      request(
+        'admin_transition',
+        {
+          issue_id: requestId,
+          expected_version: 1,
+          to_status: 'in_progress',
+          reason: 'Started work',
+        },
+        'verified',
+      ),
+    );
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), {
+      ok: false,
+      request_id: requestId,
+      error: {
+        code: 'stale_version',
+        message_key: 'errors.stale_version',
+        retryable: false,
+      },
+    });
+  },
+);

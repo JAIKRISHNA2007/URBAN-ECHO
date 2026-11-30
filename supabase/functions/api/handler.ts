@@ -12,8 +12,19 @@ const actions = [
   'profile_update',
   'admin_staff_list',
   'admin_membership_set',
+  'upload_reserve',
+  'report_create',
+  'media_read',
+  'my_reports',
+  'my_report_get',
+  'issue_get',
+  'admin_issues',
+  'admin_issue_get',
+  'admin_review',
+  'admin_assign',
+  'admin_transition',
 ] as const;
-type Action = (typeof actions)[number];
+export type Action = (typeof actions)[number];
 
 const errors = {
   invalid_request: 400,
@@ -22,22 +33,38 @@ const errors = {
   not_found: 404,
   request_conflict: 409,
   last_admin: 409,
+  invalid_transition: 409,
+  stale_version: 409,
+  invalid_media: 400,
   rate_limited: 429,
   unavailable: 503,
 } as const;
 type ErrorCode = keyof typeof errors;
 
+const mutations = new Set<Action>([
+  'join_village',
+  'profile_update',
+  'admin_membership_set',
+  'upload_reserve',
+  'report_create',
+  'admin_review',
+  'admin_assign',
+  'admin_transition',
+]);
+
 export interface ApiDependencies {
   origins: ReadonlySet<string>;
   verifyUser(token: string): Promise<string | null>;
   sign(value: string): Promise<string>;
-  run(input: {
-    actor_id: string;
-    action_name: Action;
-    operation_id: string;
-    input: Record<string, unknown>;
-    payload_hash: string | null;
-  }): Promise<unknown>;
+  run(input: ActionInput): Promise<unknown>;
+}
+
+export interface ActionInput {
+  actor_id: string;
+  action_name: Action;
+  operation_id: string;
+  input: Record<string, unknown>;
+  payload_hash: string | null;
 }
 
 const envelope = z.object({ action: z.enum(actions) });
@@ -140,7 +167,10 @@ export function createApiHandler(deps: ApiDependencies) {
         input.enrollment_digest = `hmac-sha256:${await deps.sign(`enrollment:${code}`)}`;
         delete input.enrollment_code;
       }
-      const mutation = action !== 'me' && action !== 'admin_staff_list';
+      if (action === 'report_create' && Array.isArray(input.media_ids)) {
+        input.media_ids = [...input.media_ids].sort();
+      }
+      const mutation = mutations.has(action);
       const result = await deps.run({
         actor_id: actor,
         action_name: action,

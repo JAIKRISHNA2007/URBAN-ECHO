@@ -1,0 +1,215 @@
+# Stage 4 complaint APIs
+
+> **Development checkpoint only. Deployment is not approved.** Keep the
+> shared CIVIC CONNECT project unchanged until the Edge decoder and signed
+> Storage integration tests pass and deployment is approved separately.
+
+The existing authenticated `api` function accepts the Stage 4 actions with
+the same v1 envelopes. Supabase Auth verifies the user JWT. The service-only
+`civic_report_action` RPC derives active membership and village from the verified
+user ID and checks staff or administrator permissions where required. The three
+previous migrations, authentication actions, RLS policies, and private
+`issue-media` bucket stay in place.
+
+| Action                                             | Behavior                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report_create`                                    | Creates an issue, report, initial event, audit row and retry receipt in one transaction. The server allocates both references. The issue starts as received and unassigned. With explicit consent and server-side `AI_ENABLED=true`, the same transaction queues an AI job. Manual review works with AI disabled. |
+| `upload_reserve`                                   | Reserves an actor-owned path for JPEG, PNG or WebP up to 5 MiB. Resolution reservations require staff or admin. Reservations last 24 hours. Supabase issues a two-hour signed upload token with overwrite disabled.                                                                                               |
+| `media_read`                                       | Signs an attached object for five minutes after authorization. The report owner or active same-village staff can read report evidence. Resolution images stay staff-only pending approved redaction.                                                                                                              |
+| `admin_issues`, `admin_issue_get`                  | Staff list, filters and details are scoped to their village. Details include exact location and internal events. Anonymous reports omit the reporter name and all staff responses omit reporter account IDs.                                                                                                      |
+| `admin_review`, `admin_assign`, `admin_transition` | Check the expected version under a row lock. Successful writes append history and audit entries. Workflow notifications contain only the issue reference and status. Assignment requires staff confirmation. The dedicated resolution and merge actions remain outside this implementation.                       |
+| `my_reports`, `my_report_get`, `issue_get`         | Residents track their own reports. The community issue view shows reviewed and published information within the viewer's village. It omits exact coordinates, raw report text, and internal notes.                                                                                                                |
+
+An active category rule and same-village team can suggest a route. If a
+configured boundary excludes the pin, or an eligible team cannot be found, the
+issue stays in unassigned review. Staff see the recommendation in the existing
+internal event note. Assignment checks the team and optional assignee again and
+requires an internal explanation for an eligible-rule override. A structured
+recommendation field would require approval from the shared contract owners.
+
+## Upload and retry behavior
+
+Use the returned path and token with Supabase Storage's `uploadToSignedUrl`.
+When submitting the report, pass the reservation IDs. The API checks reservation
+ownership, purpose, expiry, and village before downloading bytes. It verifies
+the file's declared MIME and exact byte count, checks its format and dimensions,
+and requires a successful native decode before computing a SHA-256 digest. The transaction verifies ownership and expiry again and consumes
+each reservation once. Matching successful report retries return the stored
+response without re-downloading images. Signed URLs and upload tokens stay out
+of audit logs, notifications and request receipts.
+
+Each image is limited to 5 MiB, 4096 pixels on either side, and four million
+pixels in total. A report can supply at most three images and decodes them
+sequentially, with one media-validation request active per Edge isolate. A
+concurrent request in the same isolate receives retryable `unavailable`. The
+preflight caps container segments at 1024 and JPEG scans at 32. Animated
+PNG/WebP and PNG color profiles or compressed-text-capable chunks are excluded.
+Storage downloads have a ten-second timeout. The decoder releases its bitmap
+after validation. Native decode is subject to Edge worker resource limits and
+cannot be interrupted by a JavaScript timer. Validation does not re-encode
+uploads or strip metadata.
+
+If a reservation replay returns a conflict, first check whether the original
+upload or submission succeeded. Try the original report request ID with the
+same payload if the object was uploaded. If the object is missing and the token
+cannot be refreshed, get a new upload reservation using a new request ID.
+Use a new report request ID only after replacing the prior submission payload
+and checking that the prior submission did not succeed. Supabase fixes upload
+token lifetime at two hours. The API declines to mint a token when too little
+reservation time remains to cover that lifetime. Treat signed links as private
+bearer capabilities until expiry. [Supabase signed upload documentation](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl)
+
+## Local testing
+
+With the pinned CLI, use a disposable isolated stack and the fictional
+`supabase/seed.sql`. Apply the migrations on that stack, run
+`npm run supabase -- test db`, and run the Edge suite:
+
+```sh
+deno check --config supabase/functions/api/deno.json --frozen supabase/functions/api/index.ts
+deno test --config supabase/functions/api/deno.json --frozen supabase/functions/api
+```
+
+The concurrent test takes a local Unix socket directory, port and fixture
+administrator. Its fixture rows are committed for visibility across two
+connections. Run it only against a seeded disposable database and discard that
+database afterwards.
+
+```sh
+bash supabase/tests/civic_reports_concurrency.sh "$local_pg_socket" "$local_pg_port" "$fixture_admin"
+```
+
+Run `npm run typecheck`, `npm run lint`, `npm run format:check`,
+`npm run contracts:check`, `npm run security:secrets`, `npm run test`, and
+`npm run test:e2e` for repository regression checks.
+
+## Cloud validation results
+
+The isolated PostgreSQL 17 run applied all four migrations and passed 126
+pgTAP assertions, including 55 for Stage 4. Three database races cover matching
+report retries, stale staff version checks, and two request IDs competing for
+one media reservation. The losing media attempt leaves no report, issue,
+attachment or successful receipt. The Deno suite passed 17 tests with genuine
+synthetic JPEG, PNG and WebP images and invalid-body, MIME, truncation, file
+size, dimension, pixel count and concurrent validation cases. Vitest passed
+seven tests and Playwright passed the Chromium foundation smoke test. Type
+checks, lint, formatting, contract parity and the repository secret scan passed.
+
+## Deployment review and remaining integration
+
+1. Review the new `civic_reports` migration, check that the target has all three
+   earlier versions, and run a migration dry run on the approved deployment
+   connection. Apply only this migration through a history-preserving method
+   after separate approval. Keep fictional seeds local.
+2. Deploy the updated `api` package after the migration, including
+   `report-actions.ts` and `image-validation.ts` alongside the existing entry point, handler, verifier,
+   config and contract modules. Keep JWT verification enabled and preserve the
+   existing Auth and exact-origin configuration. Leave `AI_ENABLED` unset until
+   the AI worker and redaction path are approved.
+3. In an approved isolated stack or staging project, exercise signed upload and
+   download through actual Storage, including overwrite attempts, missing
+   objects, expiry, and wrong-user and wrong-village access. Rerun the Auth,
+   CORS and security/performance checks after rollout. Hosted approvals for
+   temporary accounts or villages are separate from deployment approval.
+
+**Deployment is blocked on decoder compatibility and actual Storage transfers.**
+Standalone Deno 2.8.3 decodes all three formats. Supabase Edge Runtime tags
+`v1.79.5` and `v1.80.0` use `deno_canvas 0.51.0`, which exposes
+`createImageBitmap` but accepts only RGBA8 PNG blobs. Checking whether that
+global exists is insufficient. Run fixture decoding in the exact Edge runtime.
+If that runtime cannot decode all supported formats, review and approve a
+pinned WASM decoder and its codec licenses, advisories, bundle loading and
+resource use before adding it. No decoder dependency was added in this change.
+[Edge runtime dependency lock](https://github.com/supabase/edge-runtime/blob/v1.80.0/Cargo.lock)
+
+The Cloud runner ran out of disk space while Docker prepared the Edge container.
+Stopped local PostgreSQL test clusters were removed and the toolchain and
+existing Docker resources were kept. Roughly 99 MiB was free after cleanup.
+
+### Disposable Cloud runner
+
+Use a fresh Linux runner with Node **22.22.2**, npm, Docker running, PostgreSQL
+client tools, OpenSSL, and outbound HTTPS to npm and Supabase's container
+registry. Require **10 GiB free** on the filesystem backing Docker and the
+checkout. Use a private runner with no public ingress, no forwarded ports, and
+no hosted Supabase secrets or linked project. Check that local ports 54320–54323
+and the configured Edge inspector port are available.
+
+From a fresh checkout of this checkpoint:
+
+```sh
+df -h .
+docker info --format '{{.Driver}} {{.DockerRootDir}}'
+npm ci
+export SUPABASE_HOME="$(mktemp -d)"
+npm run supabase -- --version
+npm run supabase -- start
+npm run supabase -- migration list --local
+npm run supabase -- test db
+```
+
+Require CLI **3.4.0**, all four migrations, the fictional seed, and a healthy
+Storage server. Check free space for the Docker data root through the runner
+provider if it is outside the shell filesystem. Record the Edge and Storage
+image tags and digests from Docker. Use only the local API
+`http://127.0.0.1:54321`. Verify the seeded private `issue-media` bucket and its
+5 MiB limit. Put only temporary values in a mode-0600 environment file outside
+Git. The following commands create a local HMAC secret and start the function
+with the repository's JWT verification setting:
+
+```sh
+umask 077
+stage4_env="$(mktemp)"
+{
+  printf 'CIVIC_AUTH_HMAC_SECRET=%s\n' "$(openssl rand -base64 32)"
+  printf '%s\n' 'CIVIC_ALLOWED_ORIGINS=http://127.0.0.1:5173' 'AI_ENABLED=false'
+} > "$stage4_env"
+npm run supabase -- functions serve api --env-file "$stage4_env"
+```
+
+In a separate shell use local Auth Admin credentials to create five fictional
+users: two residents and one staff member in `DEMO-A`, one staff member in
+`DEMO-B`, and an unenrolled user. Insert only the four corresponding active
+memberships in the local database. Keep enrollment disabled. Call the local
+Edge API as each user with their own JWT and the local publishable key. Keep
+the local service key for setup and read-only assertions. Disable shell trace
+and do not record tokens, passwords or signed URLs.
+
+| Check                           | Expected result                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Genuine JPEG, PNG and WebP      | Reserve, upload with the SDK's `uploadToSignedUrl`, submit with `report_create`, request `media_read`, fetch the signed URL, and compare SHA-256 with the uploaded bytes. Run through the actual Edge container.                                                                                                                                                              |
+| Invalid images                  | Exercise truncated and malformed bodies, MIME mismatch, size mismatch, payloads over 5 MiB, excessive dimensions and pixel counts. For rejected input, check zero new reports, issues or receipts and an unconsumed reservation.                                                                                                                                              |
+| Upload capability               | Reject a substituted path, a tampered or missing token, direct anonymous and authenticated writes, and overwrite or replay with client upsert requested. Verify the original bytes remain unchanged.                                                                                                                                                                          |
+| Viewer and attachment isolation | The report owner and same-village staff can sign attached evidence. Reject other residents, cross-village staff, unenrolled accounts, and direct private object reads. Try attaching another user's reservation with its ID.                                                                                                                                                  |
+| Expiry                          | Request a signed download, wait past its five-minute TTL, then verify the original link fails and an authorized fresh link works. For the fixed two-hour upload TTL, wait past the original token's expiry and try it against its unused reservation. Separately backdate only a fictional reservation in the local database and verify no new token or attachment is issued. |
+| Concurrency                     | Submit two request IDs for one uploaded reservation and verify only one report, issue, attachment and receipt. Retry an identical successful request and verify the original receipt.                                                                                                                                                                                         |
+
+Stop the Edge process and local stack with `npm run supabase -- stop`. Remove
+the temporary environment file and discard the runner and its test data. This
+plan requires no new hosted project or paid resources.
+
+### WASM decoder candidate if Edge decoding fails
+
+Review `@jsquash/jpeg@1.6.0`, `@jsquash/png@3.1.1` and
+`@jsquash/webp@1.5.0` as a pinned, per-format WASM option. Their npm packages
+declare Apache-2.0 and total approximately 1.59 MiB unpacked. This is registry
+metadata, so measure the actual bundled and compressed artifacts separately.
+Verify embedded codec versions, license and notice obligations, provenance,
+advisories and transitive packages, including WebP's
+`wasm-feature-detect` dependency. Check exact asset resolution at Edge startup
+with the deployment packaging method and without fetching executable code on
+request. Keep dimension, byte, format and concurrency limits before decode.
+Measure peak memory, CPU and cold-start cost for valid and malformed fixtures
+near limits against the deployed Edge budget. Require all three formats and
+the signed transfer matrix to pass. Installation and lockfile changes require
+separate approval.
+[jSquash source](https://github.com/jamsinclair/jSquash)
+
+Use private images
+only until image re-encoding, EXIF stripping and approved resolution redaction
+are available. Abandoned object deletion needs a separate scheduled cleanup
+through the Storage API. Public location display needs a reviewed approval
+mechanism. The existing live frontend adapter's non-2xx error mapping remains
+a coordination item with its owner. Personal administrator login, hosted role
+testing and live browser authentication remain pending as recorded in the
+bootstrap runbook.
