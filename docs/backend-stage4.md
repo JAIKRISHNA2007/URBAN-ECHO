@@ -355,3 +355,20 @@ the resulting bundle fits the platform's 20 MB local bundle limit. The
 15 MB WASM asset exceeds the 5 MB server-side bundling limit. A CLI deployment
 path still requires separate approval and verification. Do not send this
 bundle through the server-side plugin deployment path.
+
+The isolated ImageMagick run decoded and attached all three formats on Edge
+Runtime v1.79.5. Its signed-download test stopped at the harness origin
+guard. The follow-up harness only maps a signed path for the private bucket
+from the known isolated Docker gateway to loopback and still rejects other
+origins. The full follow-up run includes the provider's actual two-hour
+upload expiry and remains the release evidence for the Storage matrix.
+[WASM decode run](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46373015101)
+· [Full follow-up run](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46373282111)
+
+A local minified Deno build measured 916,240 bytes plus 15,488,888 bytes for
+WASM. This is a size estimate, not verification of the Supabase CLI bundle.
+The pinned build embeds ImageMagick 7.1.2-35. Review newer upstream advisories
+and confirm the restricted decode operations are outside affected paths, or
+use a patched build before production approval. The standard npm dependency
+audit does not assess native code embedded in WASM.
+[ImageMagick security advisories](https://github.com/ImageMagick/ImageMagick/security/advisories)

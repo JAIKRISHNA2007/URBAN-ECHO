@@ -1,9 +1,12 @@
 name: Stage 4 Storage integration
 
 on:
-  push:
-    branches: [feature/backend]
-    paths: [.github/workflows/stage4-storage-integration.yml]
+  workflow_dispatch:
+    inputs:
+      approved_revision:
+        description: Full SHA approved by the repository owner
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -14,26 +17,19 @@ concurrency:
 
 jobs:
   storage:
-    if: >-
-      github.event_name == 'push' &&
-      github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
-      toJSON(github.event.repository.private) == 'false' &&
-      github.ref == 'refs/heads/feature/backend' &&
-      github.event.ref == github.ref &&
-      toJSON(github.event.forced) == 'false' &&
-      toJSON(github.event.created) == 'false' &&
-      toJSON(github.event.deleted) == 'false' &&
-      github.run_attempt == '1' &&
-      github.event.before == '189002da33d96e4571866c81d8a7017006019b76' &&
-      github.event.after == github.sha
+    if: github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - name: Verify runner disk
+      - name: Verify approved revision and runner disk
+        env:
+          REQUESTED: ${{ inputs.approved_revision }}
+          APPROVED: ${{ vars.STAGE4_APPROVED_SHA }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == JAIKRISHNA2007/URBAN-ECHO ]]
-          [[ "$GITHUB_REF" == refs/heads/feature/backend && "$GITHUB_EVENT_NAME" == push ]]
+          [[ "$GITHUB_REF" == refs/heads/feature/backend && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$REQUESTED" =~ ^[0-9a-f]{40}$ && "$REQUESTED" == "$APPROVED" && "$REQUESTED" == "$GITHUB_SHA" ]]
           docker_root=$(docker info --format '{{.DockerRootDir}}')
           [[ "$docker_root" == /* ]]
           for path in "$GITHUB_WORKSPACE" "$docker_root"; do
@@ -50,8 +46,7 @@ jobs:
       - name: Verify checkout
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 189002da33d96e4571866c81d8a7017006019b76
-          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'M\t.github/workflows/stage4-storage-integration.yml')"
+          git merge-base --is-ancestor a70e0015cb654b97519d44715a69039dd230c403 HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
