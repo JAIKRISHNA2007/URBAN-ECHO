@@ -58,7 +58,7 @@ export type ReportStage =
   | 'reservation-rpc'
   | 'storage-download'
   | 'image-preflight'
-  | 'native-decoder'
+  | 'wasm-decoder'
   | 'media-digest'
   | 'attachment-rpc'
   | 'response-contract';

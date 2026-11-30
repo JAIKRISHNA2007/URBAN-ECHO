@@ -1,3 +1,5 @@
+import { verifyDecodedImage } from './wasm-decoder.ts';
+
 export const maxImageBytes = 5 * 1024 * 1024;
 const maxSide = 4096;
 const maxPixels = 4_000_000;
@@ -167,7 +169,7 @@ function webpDimensions(bytes: Uint8Array, view: DataView): Dimensions | null {
 export async function isValidImage(
   bytes: Uint8Array<ArrayBuffer>,
   mime: ImageMime,
-  onNativeDecode?: () => void,
+  onDecode?: () => void,
 ): Promise<boolean> {
   if (!bytes.length || bytes.length > maxImageBytes) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -188,25 +190,8 @@ export async function isValidImage(
   )
     return false;
 
-  onNativeDecode?.();
-  // A runtime without a decoder cannot accept or attach images.
-  if (typeof createImageBitmap !== 'function')
-    throw new Error('Image decoder unavailable');
-  try {
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
-    try {
-      return (
-        (bitmap.width === width && bitmap.height === height) ||
-        (mime === 'image/jpeg' &&
-          bitmap.width === height &&
-          bitmap.height === width)
-      );
-    } finally {
-      bitmap.close();
-    }
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'InvalidStateError')
-      return false;
-    throw error;
-  }
+  onDecode?.();
+  const format =
+    mime === 'image/jpeg' ? 'JPEG' : mime === 'image/png' ? 'PNG' : 'WEBP';
+  return verifyDecodedImage(bytes, format, width, height);
 }

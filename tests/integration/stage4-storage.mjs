@@ -200,7 +200,7 @@ async function main() {
     ['reservation-rpc', 'RESERVATION_RPC'],
     ['storage-download', 'STORAGE_DOWNLOAD'],
     ['image-preflight', 'IMAGE_PREFLIGHT'],
-    ['native-decoder', 'NATIVE_DECODER'],
+    ['wasm-decoder', 'WASM_DECODER'],
     ['media-digest', 'MEDIA_DIGEST'],
     ['attachment-rpc', 'ATTACHMENT_RPC'],
     ['response-contract', 'RESPONSE_CONTRACT'],
@@ -548,6 +548,80 @@ async function main() {
   requireThat(totals() === afterRetry, 'IDEMPOTENT_DUPLICATE_ROWS');
   console.log(
     'PASS reservation expiry, concurrent attachment and identical retry',
+  );
+
+  const issueId = first.issue_id;
+  requireThat(uuid.test(issueId), 'ISSUE_ID_SHAPE');
+  const teams = sql(`select r.team_id from public.routing_rules r
+    join public.villages v on v.id=r.village_id where v.code='DEMO-A' and r.category='roads';`);
+  requireThat(uuid.test(teams), 'FICTIONAL_ROUTING_RULE');
+  requireThat(
+    sql(`select count(*) from public.issue_events where issue_id='${issueId}'
+    and internal_note like '%${teams}%';`) === '1',
+    'CATEGORY_ROUTING_EVENT',
+  );
+  const review = {
+    issue_id: issueId,
+    expected_version: 1,
+    category: 'roads',
+    public_summary: 'Fictional road complaint',
+    public_visible: true,
+    verified_severity: 3,
+    official_priority: 'high',
+    reason: 'Fictional staff review',
+  };
+  denied(
+    await call(peer, 'admin_review', review),
+    'forbidden',
+    'RESIDENT_STAFF_ACTION',
+  );
+  denied(
+    await call(outside, 'admin_review', review),
+    'not_found',
+    'CROSS_VILLAGE_STAFF_ACTION',
+  );
+  const reviewed = good(
+    await call(staff, 'admin_review', review),
+    'STAFF_REVIEW',
+  );
+  requireThat(
+    reviewed.status === 'under_review' && reviewed.version === 2,
+    'STAFF_REVIEW_STATE',
+  );
+  const assignment = {
+    issue_id: issueId,
+    expected_version: 2,
+    team_id: teams,
+    user_id: null,
+  };
+  const assigned = good(
+    await call(staff, 'admin_assign', assignment),
+    'STAFF_ASSIGNMENT',
+  );
+  requireThat(
+    assigned.status === 'assigned' && assigned.version === 3,
+    'STAFF_ASSIGNMENT_STATE',
+  );
+  denied(
+    await call(staff, 'admin_assign', assignment),
+    'stale_version',
+    'STALE_STAFF_ASSIGNMENT',
+  );
+  const progressed = good(
+    await call(staff, 'admin_transition', {
+      issue_id: issueId,
+      expected_version: 3,
+      to_status: 'in_progress',
+      reason: 'Fictional work started',
+    }),
+    'STAFF_TRANSITION',
+  );
+  requireThat(
+    progressed.status === 'in_progress' && progressed.version === 4,
+    'STAFF_TRANSITION_STATE',
+  );
+  console.log(
+    'PASS complaint routing, staff review, assignment and status management',
   );
 
   const signed = await verifyDownload(staff, item, bytes);

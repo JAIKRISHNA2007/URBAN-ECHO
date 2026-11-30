@@ -82,7 +82,7 @@ export function createReportActions(
           trace?.('image-preflight');
           if (
             !(await isValidImage(bytes, file.mime_type, () =>
-              trace?.('native-decoder'),
+              trace?.('wasm-decoder'),
             ))
           )
             return { error: 'invalid_media' };

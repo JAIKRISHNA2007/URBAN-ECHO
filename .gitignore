@@ -21,3 +21,6 @@ research/**/*.pem
 *.log
 .DS_Store
 Thumbs.db
+
+# Generated, SHA-256 verified Edge decoder asset
+/supabase/functions/api/image-decoder.wasm

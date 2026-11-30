@@ -33,7 +33,7 @@ Use the returned path and token with Supabase Storage's `uploadToSignedUrl`.
 When submitting the report, pass the reservation IDs. The API checks reservation
 ownership, purpose, expiry, and village before downloading bytes. It verifies
 the file's declared MIME and exact byte count, checks its format and dimensions,
-and requires a successful native decode before computing a SHA-256 digest. The transaction verifies ownership and expiry again and consumes
+and requires a successful bounded WASM decode before computing a SHA-256 digest. The transaction verifies ownership and expiry again and consumes
 each reservation once. Matching successful report retries return the stored
 response without re-downloading images. Signed URLs and upload tokens stay out
 of audit logs, notifications and request receipts.
@@ -66,8 +66,9 @@ With the pinned CLI, use a disposable isolated stack and the fictional
 `npm run supabase -- test db`, and run the Edge suite:
 
 ```sh
+bash supabase/functions/api/prepare-image-decoder.sh
 deno check --config supabase/functions/api/deno.json --frozen supabase/functions/api/index.ts
-deno test --config supabase/functions/api/deno.json --frozen supabase/functions/api
+deno test --allow-read=supabase/functions/api/image-decoder.wasm --config supabase/functions/api/deno.json --frozen supabase/functions/api
 ```
 
 The concurrent test takes a local Unix socket directory, port and fixture
@@ -333,3 +334,24 @@ network fetching, and measure decoded dimensions, memory, cold start and
 CPU in Edge v1.79.5. Adding these dependencies and testing the full signed
 Storage matrix require separate approval. No decoder package was installed
 for this diagnosis.
+
+### WASM implementation and packaging
+
+The diagnostic run confirmed `NATIVE_DECODER` for all three primary fixtures
+while text-only registration and independent Storage byte checks passed.
+The jSquash candidate was rejected. Its published sources pin libwebp to
+a 2020 revision that predates the critical WebP fix and PNG to 0.17.10.
+The backend uses `@imagemagick/magick-wasm@0.0.46` instead, pinned by the Edge
+lockfile, with ImageMagick 7.1.2-35 and the decoder asset verified by SHA-256.
+Preserve the package's Apache-2.0 license and NOTICE with its distribution.
+Only JPEG, PNG and WebP reads are permitted by the WASM policy. Delegates,
+filters, disk spill and indirect input are disabled, and preflight image
+limits still apply. The decoder rejects warnings and disposes decoded images.
+
+Before serving or bundling, run
+`bash supabase/functions/api/prepare-image-decoder.sh`. Include the generated
+WASM as a static file through the pinned CLI's local bundler and check that
+the resulting bundle fits the platform's 20 MB local bundle limit. The
+15 MB WASM asset exceeds the 5 MB server-side bundling limit. A CLI deployment
+path still requires separate approval and verification. Do not send this
+bundle through the server-side plugin deployment path.

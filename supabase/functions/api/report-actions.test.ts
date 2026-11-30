@@ -299,7 +299,7 @@ Deno.test(
     for (const [bytes, type, expected, commits] of [
       [jpg, 'image/png', 'storage-download', 0],
       [jpg.subarray(0, -3), mime, 'image-preflight', 0],
-      [badDecode, mime, 'native-decoder', 0],
+      [badDecode, mime, 'wasm-decoder', 0],
       [jpg, mime, 'attachment-rpc', 1],
     ] as const) {
       const sample = attachment(new Blob([bytes], { type }), mime);

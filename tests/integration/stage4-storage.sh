@@ -34,6 +34,7 @@ cleanup() {
   if [[ -f "$scratch/stack-started" ]]; then
     timeout 90s "${cli[@]}" stop --project-id urban-echo-local --no-backup > "$scratch/stop.log" 2>&1 || failed=1
   fi
+  rm -f -- supabase/functions/api/image-decoder.wasm
   rm -rf -- "$scratch"
   if (( failed )); then echo '::error::Local stack cleanup failed. The ephemeral VM will be discarded.'; fi
   return "$failed"
@@ -65,6 +66,9 @@ phase=local-stack
 touch "$scratch/stack-started"
 timeout 15m "${cli[@]}" start --exclude edge-runtime > "$scratch/start.log" 2>&1
 timeout 60s "${cli[@]}" status --output json > "$scratch/status.json" 2>"$scratch/status.log"
+
+phase=decoder-asset
+bash supabase/functions/api/prepare-image-decoder.sh
 
 phase=edge-startup
 {

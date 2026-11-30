@@ -53,3 +53,4 @@ enabled = false
 
 [functions.api]
 verify_jwt = true
+static_files = ["./functions/api/image-decoder.wasm"]
