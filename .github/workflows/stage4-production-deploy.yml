@@ -27,6 +27,11 @@ jobs:
         with:
           ref: e7d8b9bb0c6a1678001bc070dd208302fbceeb25
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: .deployment-control
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
@@ -35,7 +40,7 @@ jobs:
           set -euo pipefail
           export SUPABASE_HOME="$RUNNER_TEMP/civic-supabase"
           test "$(git rev-parse HEAD)" = "$RELEASE"
-          test -z "$(git status --porcelain)"
+          test -z "$(git status --porcelain -- . ':(exclude).deployment-control')"
           root=$(docker info --format '{{.DockerRootDir}}')
           for path in "$PWD" "$root"; do
             test "$(sudo -n df -PB1 -- "$path" | awk 'NR==2 {print $4}')" -ge 10737418240
@@ -73,61 +78,30 @@ jobs:
           umask 077
           temp=$(mktemp -d)
           trap 'rm -rf -- "$temp"' EXIT
-          test -n "$SUPABASE_ACCESS_TOKEN"
-          node <<'JS'
-          try {
-            const u = new URL(process.env.CIVIC_DB_URL);
-            if (u.protocol !== 'postgresql:' || !u.hostname.endsWith('.pooler.supabase.com') ||
-                u.username !== 'postgres.' + process.env.PROJECT ||
-                u.port !== '5432' || u.pathname !== '/postgres' || !u.password ||
-                u.searchParams.get('sslmode') !== 'verify-full' ||
-                u.searchParams.get('sslrootcert') !== '/etc/ssl/certs/ca-certificates.crt' ||
-                [...u.searchParams].length !== 2) process.exit(1);
-          } catch { process.exit(1); }
-          JS
-          cli=./node_modules/.bin/supabase
-          db() { PGDATABASE="$CIVIC_DB_URL" psql -XAtq -v ON_ERROR_STOP=1 "$@" 2>"$temp/db.err"; }
-          history() {
-            db -c "select version || ' ' || name || ' ' || encode(sha256(convert_to(array_to_string(statements,chr(10)),'UTF8')),'hex') from supabase_migrations.schema_migrations order by version"
-          }
-          expected_history() {
-            for file in "$@"; do
-              base=${file##*/}
-              version=${base%%_*}
-              name=${base#*_}
-              read -r hash _ < <(sha256sum "$file")
-              printf '%s %s %s\n' "$version" "${name%.sql}" "$hash"
-            done
-          }
-          migrations=(supabase/migrations/*.sql)
-          test "${#migrations[@]}" = 4
-          test "${migrations[3]}" = supabase/migrations/20261130052954_civic_reports.sql
-          test "$(history)" = "$(expected_history "${migrations[@]:0:3}")"
-          test "$(db -c "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and relrowsecurity")" = 19
-          docker info >/dev/null
-          "$cli" secrets list --remote="$PROJECT" >"$temp/secrets" 2>&1
-          if grep -Eq 'AI_ENABLED|CIVIC_LOCAL_MEDIA_DIAGNOSTICS' "$temp/secrets"; then
-            echo 'Stop: AI or diagnostics secret is present.'
-            exit 1
-          fi
+          source .deployment-control/.github/scripts/stage4-production-preflight.sh
           echo 'Production history verified. Checking exact pending migration.'
-          "$cli" db push --remote="$CIVIC_DB_URL" --dry-run >"$temp/dry" 2>&1
-          test "$(grep -oE '[0-9]{14}_[a-zA-Z0-9_]+\.sql' "$temp/dry" | sort -u)" = 20261130052954_civic_reports.sql
+          "$cli" db push --remote="$CIVIC_DB_URL" --dry-run >"$temp/dry" 2>&1 || fail 'CLI migration dry run failed'
+          test "$(grep -oE '[0-9]{14}_[a-zA-Z0-9_]+\.sql' "$temp/dry" | sort -u)" = 20261130052954_civic_reports.sql || fail 'dry run did not show exactly civic_reports'
           echo 'Applying only civic_reports.'
-          "$cli" db push --remote="$CIVIC_DB_URL" --yes >"$temp/migration" 2>&1
-          after=$(history)
-          test "$(printf '%s\n' "$after" | head -n 3)" = "$(expected_history "${migrations[@]:0:3}")"
-          test "$(printf '%s\n' "$after" | wc -l)" -eq 4
-          [[ "$(printf '%s\n' "$after" | tail -n 1)" =~ ^20261130052954\ civic_reports\ [0-9a-f]{64}$ ]]
+          "$cli" db push --remote="$CIVIC_DB_URL" --yes >"$temp/migration" 2>&1 || fail 'migration application failed; inspect hosted state'
+          after=$(history) || fail 'cannot read history after migration'
+          test "$(printf '%s\n' "$after" | head -n 3)" = "$(expected_history "${migrations[@]:0:3}")" || fail 'migration history verification failed'
+          test "$(printf '%s\n' "$after" | wc -l)" -eq 4 || fail 'migration history verification failed'
+          [[ "$(printf '%s\n' "$after" | tail -n 1)" =~ ^20261130052954\ civic_reports\ [0-9a-f]{64}$ ]] || fail 'Stage 4 history entry is invalid'
           printf 'Recorded CLI statement digest: %s\n' "$(printf '%s\n' "$after" | tail -n 1 | awk '{print $3}')"
           printf '%s  %s\n' 32c7eaa2a98dfa10f50c8a1bf85c902bce2ec876fcb6c8da48cc051bd04d47bd "${migrations[3]}" | sha256sum --check --status
-          test "$(db -c "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and relrowsecurity")" = 19
+          test "$(db -c "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and relrowsecurity")" = 19 || fail 'RLS check failed after migration'
           sig='public.civic_report_action(uuid,text,uuid,jsonb,text,jsonb,boolean)'
-          test "$(db -c "select has_function_privilege('service_role','$sig','execute') and not has_function_privilege('anon','$sig','execute') and not has_function_privilege('authenticated','$sig','execute')")" = t
+          test "$(db -c "select has_function_privilege('service_role','$sig','execute') and not has_function_privilege('anon','$sig','execute') and not has_function_privilege('authenticated','$sig','execute')")" = t || fail 'RPC grant check failed after migration'
           echo 'Reviewed source checksum, migration history, RLS and RPC grants verified.'
-          docker info >/dev/null
-          "$cli" functions deploy api --remote="$PROJECT" --use-docker >"$temp/deploy" 2>&1
-          grep -q 'script size:' "$temp/deploy"
-          "$cli" functions list --remote="$PROJECT" >"$temp/functions" 2>&1
-          grep -Eq '\|[[:space:]]*api[[:space:]]*\|' "$temp/functions"
+          docker info >/dev/null || fail 'Docker unavailable before deployment'
+          "$cli" functions deploy api --remote="$PROJECT" --use-docker >"$temp/deploy" 2>&1 || fail 'Docker Edge deployment failed; inspect hosted state'
+          grep -q 'script size:' "$temp/deploy" || fail 'Docker bundle marker absent; inspect hosted function'
+          cli_read functions functions list --remote="$PROJECT" --output json
+          node - "$temp/functions" 2>"$temp/api-check.err" <<'JS' || fail 'new api version, ACTIVE status or JWT verification did not match'
+          const raw = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+          const api = (Array.isArray(raw) ? raw : raw.functions)?.find(f => f.slug === 'api');
+          if (!api || api.version <= 3 || api.status !== 'ACTIVE' || api.verify_jwt !== true) process.exit(1);
+          console.log(`Deployed api version ${api.version}, ACTIVE with JWT verification`);
+          JS
           echo 'Docker deployment returned success. Verify active version, JWT, CORS and advisors before declaring operational.'

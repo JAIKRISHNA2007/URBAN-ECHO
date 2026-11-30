@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Sourced from the reviewed workflow checkout. Runs only production reads.
+fail() { printf '::error::Stage 4 preflight: %s\n' "$1" >&2; exit 1; }
+pass() { printf 'PASS: %s\n' "$1"; }
+
+[[ "$PROJECT" == ryhkgewtloifyohswxhk ]] || fail 'unexpected project reference'
+[[ "$(git rev-parse HEAD)" == e7d8b9bb0c6a1678001bc070dd208302fbceeb25 ]] || fail 'release SHA mismatch'
+test -n "${SUPABASE_ACCESS_TOKEN:-}" || fail 'SUPABASE_ACCESS_TOKEN is unavailable'
+test -n "${CIVIC_DB_URL:-}" || fail 'CIVIC_DB_URL is unavailable'
+pass 'both environment credentials are present'
+
+# Only the approved pooler hostname may be written to a private scratch file.
+node >"$temp/host" <<'JS'
+const die = (message) => {
+  console.error('::error::Stage 4 preflight: ' + message);
+  process.exit(1);
+};
+let u;
+try { u = new URL(process.env.CIVIC_DB_URL); }
+catch { die('CIVIC_DB_URL is not a valid URI'); }
+if (u.protocol !== 'postgresql:') die('expected postgresql URI scheme');
+if (!/^[a-z0-9.-]+\.pooler\.supabase\.com$/.test(u.hostname)) die('expected Supabase pooler hostname');
+if (u.port !== '5432') die('expected Session pooler port 5432');
+if (u.username !== 'postgres.' + process.env.PROJECT || u.pathname !== '/postgres')
+  die('pooler user or database does not match approved project');
+if (!u.password || u.hash) die('missing encoded password or unexpected URI fragment');
+try { decodeURIComponent(u.password); } catch { die('invalid password percent-encoding'); }
+if (u.searchParams.get('sslmode') !== 'verify-full') die('sslmode must be verify-full');
+if (u.searchParams.get('sslrootcert') !== '/etc/ssl/certs/ca-certificates.crt')
+  die('sslrootcert must reference the runner CA bundle');
+if ([...u.searchParams].length !== 2) die('unexpected or duplicate URI parameters');
+console.log(u.hostname);
+JS
+pass 'pooler URI and TLS options match deployment policy'
+read -r pooler < "$temp/host"
+getent ahosts "$pooler" >"$temp/dns" 2>&1 || fail 'pooler DNS lookup failed'
+timeout 12s openssl s_client -starttls postgres -connect "$pooler:5432" \
+  -verify_hostname "$pooler" -verify_return_error -CAfile /etc/ssl/certs/ca-certificates.crt \
+  </dev/null >"$temp/tls" 2>&1 || fail 'pooler TLS handshake or certificate verification failed'
+grep -Fq 'Verify return code: 0 (ok)' "$temp/tls" || fail 'pooler TLS verification did not report success'
+pass 'pooler TLS and hostname verification'
+db() {
+  PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=8 psql --dbname="$CIVIC_DB_URL" -XAtqw -v ON_ERROR_STOP=1 "$@" 2>"$temp/db.err"
+}
+db -c 'select 1' >"$temp/connect" || fail 'database login or connectivity failed after TLS verification'
+test "$(cat "$temp/connect")" = 1 || fail 'unexpected database connectivity probe result'
+pass 'database connection authenticated'
+history() {
+  db -c "select version || ' ' || name || ' ' || encode(sha256(convert_to(array_to_string(statements,chr(10)),'UTF8')),'hex') from supabase_migrations.schema_migrations order by version"
+}
+expected_history() {
+  for file in "$@"; do
+    base=${file##*/}
+    version=${base%%_*}
+    name=${base#*_}
+    read -r hash _ < <(sha256sum "$file")
+    printf '%s %s %s\n' "$version" "${name%.sql}" "$hash"
+  done
+}
+migrations=(supabase/migrations/*.sql)
+test "${#migrations[@]}" = 4 || fail 'unexpected local migration count'
+test "${migrations[3]}" = supabase/migrations/20261130052954_civic_reports.sql || fail 'unexpected Stage 4 migration filename'
+printf '%s  %s\n' 32c7eaa2a98dfa10f50c8a1bf85c902bce2ec876fcb6c8da48cc051bd04d47bd "${migrations[3]}" | sha256sum --check --status || fail 'Stage 4 source checksum mismatch'
+recorded=$(history) || fail 'cannot read hosted migration checksums'
+test "$recorded" = "$(expected_history "${migrations[@]:0:3}")" || fail 'hosted migration baseline or checksum mismatch'
+test "$(db -c "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and relrowsecurity")" = 19 || fail 'hosted RLS baseline check failed'
+sig='public.civic_report_action(uuid,text,uuid,jsonb,text,jsonb,boolean)'
+test "$(db -c "select to_regprocedure('$sig') is null")" = t || fail 'Stage 4 RPC already exists or check failed'
+test "$(db -c "select has_schema_privilege(current_user,'public','create') and has_schema_privilege(current_user,'civic_private','create')")" = t || fail 'database role lacks schema CREATE privileges'
+pass 'migration checksums, pending release, RLS baseline and database privileges'
+
+cli=./node_modules/.bin/supabase
+test "$("$cli" --version 2>"$temp/cli.err")" = 3.4.0 || fail 'expected Supabase CLI 3.4.0'
+docker info >"$temp/docker" 2>&1 || fail 'Docker is unavailable'
+cli_read() {
+  local label=$1
+  shift
+  if ! "$cli" "$@" >"$temp/$label" 2>&1; then
+    if grep -Eiq 'AccessTokenRequiredError|unauthorized|HTTP 401|\(401\)' "$temp/$label"; then
+      fail "$label rejected Supabase CLI authentication"
+    fi
+    if grep -Eiq 'forbidden|HTTP 403|\(403\)' "$temp/$label"; then
+      fail "$label denied project read permissions"
+    fi
+    fail "$label failed to complete"
+  fi
+}
+cli_read functions functions list --remote="$PROJECT" --output json
+node - "$temp/functions" 2>"$temp/api-check.err" <<'JS' || fail 'hosted api version, status or JWT baseline differs'
+const raw = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+const api = (Array.isArray(raw) ? raw : raw.functions)?.find(f => f.slug === 'api');
+if (api?.version !== 3 || api.status !== 'ACTIVE' || api.verify_jwt !== true || api.updated_at !== 1795848857778) process.exit(1);
+JS
+cli_read secrets secrets list --remote="$PROJECT"
+if grep -Eq 'AI_ENABLED|CIVIC_LOCAL_MEDIA_DIAGNOSTICS' "$temp/secrets"; then
+  fail 'AI or diagnostics secret is present'
+fi
+cli_read history migration list --remote="$CIVIC_DB_URL"
+pass 'CLI authentication, project read permissions, api baseline and migration connectivity'
