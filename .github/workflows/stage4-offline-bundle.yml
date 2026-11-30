@@ -11,7 +11,7 @@ jobs:
       github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
       toJSON(github.event.repository.private) == 'false' &&
       github.ref == 'refs/heads/feature/backend' &&
-      github.event.before == '28b071df69e1967249f14b5d37edd0823640c3e5' &&
+      github.event.before == '2507c467a0e59e848c64c4250f62336842824144' &&
       github.event.after == github.sha &&
       toJSON(github.event.forced) == 'false' &&
       github.run_attempt == '1'
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 28b071df69e1967249f14b5d37edd0823640c3e5
+          test "$(git show -s --format=%P HEAD)" = 2507c467a0e59e848c64c4250f62336842824144
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/stage4-offline-bundle.yml
           root="$(docker info --format '{{.DockerRootDir}}')"
           for path in "$PWD" "$root"; do
@@ -37,7 +37,7 @@ jobs:
           done
           bash supabase/functions/api/prepare-image-decoder.sh
           temp="$(mktemp -d)"
-          trap 'rm -rf -- "$temp"; rm -f -- supabase/functions/api/image-decoder.wasm.gz' EXIT
+          trap 'rm -rf -- "$temp"; rm -f -- supabase/functions/api/image-decoder.wasm.br' EXIT
           chmod 777 "$temp"
           image=public.ecr.aws/supabase/edge-runtime:v1.79.5
           docker pull "$image" >/dev/null
@@ -47,7 +47,7 @@ jobs:
             --mount "type=bind,source=$temp,target=$temp" -w "$PWD" "$image" \
             bundle --entrypoint "$PWD/supabase/functions/api/index.ts" \
             --output "$temp/output.eszip" \
-            --static "$PWD/supabase/functions/api/image-decoder.wasm.gz" \
+            --static "$PWD/supabase/functions/api/image-decoder.wasm.br" \
             --static "$PWD/supabase/functions/api/decoder-assets/LICENSE" \
             --static "$PWD/supabase/functions/api/decoder-assets/NOTICE"
           node --input-type=module - "$temp/output.eszip" <<'JS'
@@ -55,13 +55,13 @@ jobs:
           import { createHash } from 'node:crypto';
           import { brotliCompressSync, constants } from 'node:zlib';
           const eszip = readFileSync(process.argv[2]);
-          const compressedWasm = readFileSync('supabase/functions/api/image-decoder.wasm.gz');
+          const compressedWasm = readFileSync('supabase/functions/api/image-decoder.wasm.br');
           if (!eszip.includes(compressedWasm)) throw new Error('WASM bytes missing from ESZip');
           const upload = Buffer.concat([Buffer.from('EZBR'), brotliCompressSync(eszip, {
             params: { [constants.BROTLI_PARAM_QUALITY]: 6 },
           })]);
           console.log('ESZip bytes:', eszip.length);
-          console.log('gzip WASM bytes:', compressedWasm.length);
+          console.log('Brotli WASM bytes:', compressedWasm.length);
           console.log('EZBR upload payload bytes:', upload.length);
           console.log('EZBR SHA-256:', createHash('sha256').update(upload).digest('hex'));
           if (eszip.length >= 20_000_000 || upload.length >= 20_000_000) throw new Error('Bundle exceeds budget');
