@@ -268,3 +268,68 @@ review. The workflow skips private repositories and uploads no artifacts.
    select `feature/backend`, and paste the same full SHA in
    `approved_revision`. A branch movement or missing approval variable fails
    preflight. Obtain a new approval before changing the allowed SHA.
+
+### First isolated run diagnosis
+
+Run 46371221298 passed the four migrations, fictional village and private
+bucket checks, and signed uploads for JPEG, PNG and WebP. All three subsequent
+`report_create` responses failed the old `EDGE_DECODE_OR_ATTACH` assertion.
+That assertion treated every non-success as the same failure. An auth or
+contract error, reservation preparation refusal, unreadable object,
+MIME/size mismatch, invalid image, decoder exception, final database refusal
+or response-schema error could all produce that label. The job used Edge
+Runtime v1.79.5 and Storage API v1.98.8. Cleanup passed.
+[First isolated run](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46371221298)
+
+The leading explanation is the Edge decoder. The exact Edge Runtime tag
+pins `deno_canvas 0.51.0`. Its Blob decoder rejects JPEG and WebP before
+calling Rust. The Rust PNG path accepts only RGBA8 output. The original PNG
+fixture is a four-bit indexed-color PNG without an alpha table, so it does
+not satisfy that requirement. All three fixtures decode under standalone
+Deno 2.8.3. Source review establishes this incompatibility if the request
+reaches native decode. The first run did not capture that milestone.
+[Edge Runtime lockfile](https://github.com/supabase/edge-runtime/blob/v1.79.5/Cargo.lock)
+· [Pinned decoder source](https://docs.rs/crate/deno_canvas/0.51.0/source/)
+
+The diagnostic patch keeps the v1 error envelope and status mapping. Only
+the isolated harness enables `CIVIC_LOCAL_MEDIA_DIAGNOSTICS=true`, and the
+Edge entry point also requires an HTTP loopback or allowlisted local Kong
+hostname. A failed report request can then carry a fixed
+`x-civic-report-stage` header for authentication, request contract,
+reservation RPC, Storage download, image preflight, native decode, digest,
+attachment RPC or response contract. The harness requires the diagnostic
+header on a malformed local report probe and prints only mapped stage labels
+and allowlisted public error codes. It never emits raw responses, file
+contents, SQL errors or credentials.
+
+Independent failure paths worth measuring include the exact MIME and byte
+size on the downloaded Blob and a valid signed upload followed by a failed
+object read. The harness checks stored bytes, MIME and size separately for
+failed fixtures, submits a fictional text-only report to exercise the
+request and write path without Storage, and adds an RGBA8 PNG control when
+any primary fixture fails. An RGBA8 control pass cannot satisfy the original
+three-format gate. The attachment RPC separately rechecks the reservation
+under lock and validates its verified digest before writing. A failed RPC
+or response schema remains independently identifiable.
+
+The minimal diagnostic follow-up is a separately approved isolated run
+containing the patch and a newly reviewed activation mechanism. The existing
+push trigger has already consumed the pinned parent transition. Do not
+rerun it or change its gate as part of diagnosis. In the new run, require the
+malformed-report probe, collect the three original fixture stages and the
+text-only and RGBA8 controls, and record the actual image tags. A
+`STORAGE_DOWNLOAD` or `ATTACHMENT_RPC` result calls for fixing that stage
+before treating the original failure as decoder-only.
+
+If the run reaches `NATIVE_DECODER`, the proposed compatibility fix is a
+pinned WASM decode path behind the existing format, byte, dimension, pixel
+and concurrency checks. Candidate package metadata was rechecked for
+`@jsquash/jpeg@1.6.0`, `@jsquash/png@3.1.1` and
+`@jsquash/webp@1.5.0`. They declare Apache-2.0 and total about 1.59 MiB
+unpacked. WebP declares `wasm-feature-detect` as a dependency. Before
+adoption, review the actual embedded codec revisions, patch/advisory status
+and notices, pin transitive versions, bundle WASM assets without runtime
+network fetching, and measure decoded dimensions, memory, cold start and
+CPU in Edge v1.79.5. Adding these dependencies and testing the full signed
+Storage matrix require separate approval. No decoder package was installed
+for this diagnosis.

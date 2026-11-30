@@ -288,3 +288,25 @@ Deno.test(
     assert.equal(commits, 1);
   },
 );
+
+Deno.test(
+  'report tracing distinguishes download, preflight, decode and attachment',
+  async () => {
+    const mime = 'image/jpeg';
+    const jpg = imageBytes(mime);
+    const badDecode = jpg.slice();
+    badDecode[offsetOf(badDecode, [255, 192]) + 11] = 0;
+    for (const [bytes, type, expected, commits] of [
+      [jpg, 'image/png', 'storage-download', 0],
+      [jpg.subarray(0, -3), mime, 'image-preflight', 0],
+      [badDecode, mime, 'native-decoder', 0],
+      [jpg, mime, 'attachment-rpc', 1],
+    ] as const) {
+      const sample = attachment(new Blob([bytes], { type }), mime);
+      const stages: string[] = [];
+      await sample.dispatch(request, (stage) => stages.push(stage));
+      assert.equal(stages.at(-1), expected);
+      assert.equal(sample.commits(), commits);
+    }
+  },
+);

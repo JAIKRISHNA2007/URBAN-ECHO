@@ -14,6 +14,12 @@ const images = {
     'UklGRkoAAABXRUJQVlA4ID4AAAAwAgCdASoQABAAAgA0JbACdGuA/wAFu1l1EAD+9YZ6ZaqopAwE3//bTZX7eTX/3CMKP/+5zPdRWtkLpAAAAA==',
 };
 
+// RGBA8 PNG control. The primary PNG fixture remains indexed color.
+const rgbaControl = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJ0lEQVQ4y2P8z8Dwn4ECwPKeQZAS/aMGjBowagC1DGBkYPhPUXYGADgUEjfsafohAAAAAElFTkSuQmCC',
+  'base64',
+);
+
 const origin = 'http://127.0.0.1:54321';
 const bucket = 'issue-media';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -164,7 +170,11 @@ async function main() {
       body: JSON.stringify({ api_version: 1, request_id: id, action, payload }),
     });
     const body = await response.json().catch(() => null);
-    return { status: response.status, body };
+    return {
+      status: response.status,
+      stage: response.headers.get('x-civic-report-stage'),
+      body,
+    };
   }
   const startDeadline = Date.now() + 90_000;
   let ready = false;
@@ -177,6 +187,41 @@ async function main() {
     await sleep(2_000);
   }
   requireThat(ready, 'EDGE_STARTUP_OR_AUTH');
+  const probe = await call(owner, 'report_create', {});
+  requireThat(
+    probe.status === 400 &&
+      probe.body?.error?.code === 'invalid_request' &&
+      probe.stage === 'request-contract',
+    'LOCAL_REPORT_DIAGNOSTICS_UNAVAILABLE',
+  );
+  const stages = new Map([
+    ['authentication', 'AUTHENTICATION'],
+    ['request-contract', 'REQUEST_CONTRACT'],
+    ['reservation-rpc', 'RESERVATION_RPC'],
+    ['storage-download', 'STORAGE_DOWNLOAD'],
+    ['image-preflight', 'IMAGE_PREFLIGHT'],
+    ['native-decoder', 'NATIVE_DECODER'],
+    ['media-digest', 'MEDIA_DIGEST'],
+    ['attachment-rpc', 'ATTACHMENT_RPC'],
+    ['response-contract', 'RESPONSE_CONTRACT'],
+  ]);
+  const safeCodes = new Set([
+    'unauthenticated',
+    'forbidden',
+    'invalid_request',
+    'invalid_media',
+    'not_found',
+    'unavailable',
+    'request_conflict',
+    'rate_limited',
+  ]);
+  function reportFailure(result) {
+    const code = result.body?.error?.code;
+    const stage =
+      stages.get(result.stage) ??
+      (result.status === 401 ? 'AUTHENTICATION' : 'REPORT_STAGE_UNKNOWN');
+    return `${stage} ${safeCodes.has(code) ? code : 'unknown_code'}`;
+  }
   const good = (result, label) => {
     requireThat(result.status === 200 && result.body?.ok === true, label);
     return result.body.data;
@@ -207,7 +252,7 @@ async function main() {
       landmark: null,
     },
     visibility: 'anonymous',
-    media_ids: [id],
+    media_ids: id ? [id] : [],
     user_severity: null,
     ai_consent: false,
     source_language: 'en',
@@ -254,28 +299,62 @@ async function main() {
     return signed;
   }
 
-  // Require actual Edge decode of every format before running the rest of the matrix.
-  const approved = [];
-  for (const mime of Object.keys(images)) {
+  const textControl = await call(owner, 'report_create', reportPayload());
+  if (textControl.status === 200 && textControl.body?.ok) {
+    console.log('PASS text-only report transaction control');
+  } else {
+    console.error(`FAIL text-only control: ${reportFailure(textControl)}`);
+  }
+
+  async function codecFixture(label, mime, bytes) {
     try {
-      const bytes = fixture(mime);
       const item = await reserve(mime, bytes.length);
       requireThat(
         !(await upload(item, bytes, mime)).error,
         'SIGNED_UPLOAD_FAILED',
       );
-      const result = good(await attach(item), 'EDGE_DECODE_OR_ATTACH');
-      approved.push({ item, mime, bytes, result });
-      console.log(`PASS actual Edge decode and attachment: ${mime}`);
+      const result = await attach(item);
+      if (result.status !== 200 || result.body?.ok !== true) {
+        console.error(`FAIL ${label}: ${reportFailure(result)}`);
+        // Check the stored object independently with the local service client.
+        const stored = await admin.storage
+          .from(bucket)
+          .download(item.storage_path);
+        const matches =
+          !stored.error &&
+          stored.data?.type === mime &&
+          stored.data?.size === bytes.length &&
+          digest(Buffer.from(await stored.data.arrayBuffer())) ===
+            digest(bytes);
+        console.log(
+          `${matches ? 'PASS' : 'FAIL'} ${label}: STORAGE_FIXTURE_MATCH`,
+        );
+        return null;
+      }
+      console.log(`PASS actual Edge decode and attachment: ${label}`);
+      return { item, mime, bytes };
     } catch (error) {
-      const label =
-        error.message === 'EDGE_DECODE_OR_ATTACH'
-          ? error.message
-          : 'FIXTURE_OR_STORAGE_SETUP';
-      console.error(`FAIL ${mime}: ${label}`);
+      console.error(
+        `FAIL ${label}: ${error instanceof IntegrationFailure ? error.message : 'FIXTURE_OR_STORAGE_SETUP'}`,
+      );
+      return null;
     }
   }
+
+  // Require actual Edge decode of every primary format before the remaining matrix.
+  const approved = [];
+  for (const mime of Object.keys(images)) {
+    const result = await codecFixture(mime, mime, fixture(mime));
+    if (result) approved.push(result);
+  }
+  if (approved.length !== 3) {
+    await codecFixture('RGBA8 PNG control', png, rgbaControl);
+  }
   requireThat(approved.length === 3, 'EDGE_CODEC_MATRIX');
+  requireThat(
+    textControl.status === 200 && textControl.body?.ok,
+    'TEXT_ONLY_REPORT_CONTROL',
+  );
 
   for (const { item, bytes } of approved)
     await verifyDownload(owner, item, bytes);

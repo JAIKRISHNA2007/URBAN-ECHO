@@ -52,11 +52,25 @@ const mutations = new Set<Action>([
   'admin_transition',
 ]);
 
+export type ReportStage =
+  | 'authentication'
+  | 'request-contract'
+  | 'reservation-rpc'
+  | 'storage-download'
+  | 'image-preflight'
+  | 'native-decoder'
+  | 'media-digest'
+  | 'attachment-rpc'
+  | 'response-contract';
+
+export type ReportTrace = (stage: ReportStage) => void;
+
 export interface ApiDependencies {
   origins: ReadonlySet<string>;
   verifyUser(token: string): Promise<string | null>;
   sign(value: string): Promise<string>;
-  run(input: ActionInput): Promise<unknown>;
+  localDiagnostics?: boolean;
+  run(input: ActionInput, trace: ReportTrace): Promise<unknown>;
 }
 
 export interface ActionInput {
@@ -110,8 +124,11 @@ export function createApiHandler(deps: ApiDependencies) {
     }
 
     let requestId: string = crypto.randomUUID();
-    const failure = (code: ErrorCode) =>
-      Response.json(
+    let stage: ReportStage | undefined;
+    const failure = (code: ErrorCode) => {
+      if (deps.localDiagnostics && stage)
+        headers.set('x-civic-report-stage', stage);
+      return Response.json(
         {
           ok: false,
           request_id: requestId,
@@ -123,6 +140,7 @@ export function createApiHandler(deps: ApiDependencies) {
         },
         { status: errors[code], headers },
       );
+    };
 
     if (origin && !deps.origins.has(origin)) return failure('forbidden');
     if (request.method === 'OPTIONS') {
@@ -136,6 +154,13 @@ export function createApiHandler(deps: ApiDependencies) {
     } catch {
       return failure('invalid_request');
     }
+    const isReport = z
+      .object({ action: z.literal('report_create') })
+      .safeParse(body).success;
+    const trace: ReportTrace = (next) => {
+      if (deps.localDiagnostics && isReport) stage = next;
+    };
+    trace('authentication');
     const id = requestIdSchema.safeParse(body);
     if (id.success) requestId = id.data.request_id;
 
@@ -148,6 +173,7 @@ export function createApiHandler(deps: ApiDependencies) {
       const actor = await deps.verifyUser(token);
       if (!actor) return failure('unauthenticated');
 
+      trace('request-contract');
       const selected = envelope.safeParse(body);
       if (!selected.success) return failure('invalid_request');
       const action = selected.data.action;
@@ -171,20 +197,24 @@ export function createApiHandler(deps: ApiDependencies) {
         input.media_ids = [...input.media_ids].sort();
       }
       const mutation = mutations.has(action);
-      const result = await deps.run({
-        actor_id: actor,
-        action_name: action,
-        operation_id: requestId,
-        input,
-        payload_hash: mutation
-          ? await deps.sign(`receipt:${JSON.stringify(input)}`)
-          : null,
-      });
+      const result = await deps.run(
+        {
+          actor_id: actor,
+          action_name: action,
+          operation_id: requestId,
+          input,
+          payload_hash: mutation
+            ? await deps.sign(`receipt:${JSON.stringify(input)}`)
+            : null,
+        },
+        trace,
+      );
       const problem = z.object({ error: z.string() }).safeParse(result);
       if (problem.success && Object.hasOwn(errors, problem.data.error)) {
         return failure(problem.data.error as ErrorCode);
       }
 
+      trace('response-contract');
       const data = z.object({ data: z.unknown() }).parse(result).data;
       const response = resultSchema(actionContracts[action].data).parse({
         ok: true,

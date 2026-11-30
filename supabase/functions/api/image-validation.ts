@@ -167,6 +167,7 @@ function webpDimensions(bytes: Uint8Array, view: DataView): Dimensions | null {
 export async function isValidImage(
   bytes: Uint8Array<ArrayBuffer>,
   mime: ImageMime,
+  onNativeDecode?: () => void,
 ): Promise<boolean> {
   if (!bytes.length || bytes.length > maxImageBytes) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -187,6 +188,7 @@ export async function isValidImage(
   )
     return false;
 
+  onNativeDecode?.();
   // A runtime without a decoder cannot accept or attach images.
   if (typeof createImageBitmap !== 'function')
     throw new Error('Image decoder unavailable');

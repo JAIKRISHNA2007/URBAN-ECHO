@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { ActionInput } from './handler.ts';
+import type { ActionInput, ReportTrace } from './handler.ts';
 import { isValidImage, maxImageBytes } from './image-validation.ts';
 
 type InternalAction = Omit<ActionInput, 'action_name'> & {
@@ -46,14 +46,16 @@ export function createReportActions(
   aiEnabled = false,
 ) {
   let validatingMedia = false;
-  return async (input: ActionInput): Promise<unknown> => {
+  return async (input: ActionInput, trace?: ReportTrace): Promise<unknown> => {
     if (input.action_name === 'report_create') {
       if (
         !Array.isArray(input.input.media_ids) ||
         !input.input.media_ids.length
       ) {
+        trace?.('attachment-rpc');
         return call({ ...input, ai_enabled: aiEnabled });
       }
+      trace?.('reservation-rpc');
       const prepared = unpack(
         await call({ ...input, action_name: 'report_media_prepare' }),
       );
@@ -67,6 +69,7 @@ export function createReportActions(
       validatingMedia = true;
       try {
         for (const file of files.media) {
+          trace?.('storage-download');
           const blob = await storage.download(file.storage_path);
           if (
             !blob ||
@@ -76,8 +79,14 @@ export function createReportActions(
             return { error: 'invalid_media' };
           }
           const bytes = new Uint8Array(await blob.arrayBuffer());
-          if (!(await isValidImage(bytes, file.mime_type)))
+          trace?.('image-preflight');
+          if (
+            !(await isValidImage(bytes, file.mime_type, () =>
+              trace?.('native-decoder'),
+            ))
+          )
             return { error: 'invalid_media' };
+          trace?.('media-digest');
           const digest = await crypto.subtle.digest('SHA-256', bytes);
           verified[file.media_id] = Array.from(new Uint8Array(digest), (byte) =>
             byte.toString(16).padStart(2, '0'),
@@ -86,6 +95,7 @@ export function createReportActions(
       } finally {
         validatingMedia = false;
       }
+      trace?.('attachment-rpc');
       return call({
         ...input,
         verified_media: verified,

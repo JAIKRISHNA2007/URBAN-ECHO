@@ -11,6 +11,13 @@ function required(name: string): string {
 }
 
 const url = required('SUPABASE_URL');
+const target = new URL(url);
+const localDiagnostics =
+  Deno.env.get('CIVIC_LOCAL_MEDIA_DIAGNOSTICS') === 'true' &&
+  target.protocol === 'http:' &&
+  ['127.0.0.1', 'localhost', 'kong', 'supabase_kong_urban-echo-local'].includes(
+    target.hostname,
+  );
 const options = {
   auth: {
     persistSession: false,
@@ -101,6 +108,7 @@ const reportActions = createReportActions(
 Deno.serve(
   createApiHandler({
     origins,
+    localDiagnostics,
     verifyUser: createUserVerifier((token) => auth.getUser(token)),
     async sign(value) {
       const signature = await crypto.subtle.sign(
@@ -112,7 +120,7 @@ Deno.serve(
         byte.toString(16).padStart(2, '0'),
       ).join('');
     },
-    async run(input) {
+    async run(input, trace) {
       if (
         ![
           'me',
@@ -122,7 +130,7 @@ Deno.serve(
           'admin_membership_set',
         ].includes(input.action_name)
       ) {
-        return reportActions(input);
+        return reportActions(input, trace);
       }
       const { data, error } = await db.rpc('civic_auth_action', input);
       if (error) throw error;

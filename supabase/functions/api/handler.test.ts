@@ -233,3 +233,50 @@ Deno.test(
     });
   },
 );
+
+Deno.test(
+  'safe report stage appears only in opted-in failed responses',
+  async () => {
+    for (const localDiagnostics of [true, false]) {
+      const handler = createApiHandler({
+        origins: new Set([origin]),
+        localDiagnostics,
+        verifyUser: async (token) => (token === 'verified' ? actor : null),
+        sign: async () => 'a'.repeat(64),
+        async run(_input, trace) {
+          trace('attachment-rpc');
+          throw new Error('Private SQL detail');
+        },
+      });
+      const payload = {
+        category: 'roads',
+        description: 'Fictional report for a test',
+        location: {
+          lat: 12.9,
+          lng: 80,
+          accuracy_m: null,
+          source: 'manual',
+          landmark: null,
+        },
+        visibility: 'anonymous',
+        media_ids: [],
+        user_severity: null,
+        ai_consent: false,
+        source_language: 'en',
+      };
+      for (const [input, token, status, stage] of [
+        [payload, 'wrong', 401, 'authentication'],
+        [{}, 'verified', 400, 'request-contract'],
+        [payload, 'verified', 503, 'attachment-rpc'],
+      ] as const) {
+        const response = await handler(request('report_create', input, token));
+        assert.equal(response.status, status);
+        assert.equal(
+          response.headers.get('x-civic-report-stage'),
+          localDiagnostics ? stage : null,
+        );
+        assert.doesNotMatch(await response.text(), /Private SQL detail/);
+      }
+    }
+  },
+);

@@ -69,7 +69,7 @@ timeout 60s "${cli[@]}" status --output json > "$scratch/status.json" 2>"$scratc
 phase=edge-startup
 {
   printf 'CIVIC_AUTH_HMAC_SECRET=%s\n' "$(openssl rand -base64 32)"
-  printf '%s\n' 'CIVIC_ALLOWED_ORIGINS=http://127.0.0.1:5173' 'AI_ENABLED=false'
+  printf '%s\n' 'CIVIC_ALLOWED_ORIGINS=http://127.0.0.1:5173' 'AI_ENABLED=false' 'CIVIC_LOCAL_MEDIA_DIAGNOSTICS=true'
 } > "$scratch/edge.env"
 setsid "${cli[@]}" functions serve api --env-file "$scratch/edge.env" > "$scratch/edge.log" 2>&1 &
 echo "$!" > "$scratch/edge.pid"
