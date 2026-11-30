@@ -24,7 +24,7 @@ jobs:
       toJSON(github.event.created) == 'false' &&
       toJSON(github.event.deleted) == 'false' &&
       github.run_attempt == '1' &&
-      github.event.before == '7987066586598b34cd5258ed01337e595bc7e1e5' &&
+      github.event.before == '5c9222a457e4ad67a25165459ec29956ba661ad6' &&
       github.event.after == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -50,7 +50,7 @@ jobs:
       - name: Verify checkout
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 7987066586598b34cd5258ed01337e595bc7e1e5
+          test "$(git show -s --format=%P HEAD)" = 5c9222a457e4ad67a25165459ec29956ba661ad6
           test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'M\t.github/workflows/stage4-storage-integration.yml')"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
