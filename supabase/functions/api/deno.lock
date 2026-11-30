@@ -1,14 +1,10 @@
 {
   "version": "5",
   "specifiers": {
-    "npm:@imagemagick/magick-wasm@0.0.46": "0.0.46",
     "npm:@supabase/supabase-js@2.119.2": "2.119.2",
     "npm:zod@4.6.7": "4.6.7"
   },
   "npm": {
-    "@imagemagick/magick-wasm@0.0.46": {
-      "integrity": "sha512-0HKJmmqUTFwXm6Z/1lGtOx7JE/FpZiJg8sXBnAho1NgzunEOkgUILU7rskUnYbtdG/hJiFe9viVatWuWDZ9S0g=="
-    },
     "@supabase/auth-js@2.119.2": {
       "integrity": "sha512-zWi7pGT6XIMWG0Ja5Unvsv9ixwgLTq/pnWNzGVwVXlr/onraf3v4VwepCFSlxGrvNyKRmhn7O6e4CHF1TJg73Q==",
       "dependencies": [

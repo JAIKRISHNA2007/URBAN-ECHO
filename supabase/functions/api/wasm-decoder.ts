@@ -1,10 +1,11 @@
+// @ts-types="./decoder-assets/index.d.ts"
 import {
   ConfigurationFiles,
   initializeImageMagick,
   MagickImage,
   MagickReadSettings,
   ResourceLimits,
-} from 'npm:@imagemagick/magick-wasm@0.0.46';
+} from './decoder-assets/index.mjs';
 
 let initialized: Promise<void> | undefined;
 
