@@ -33,6 +33,21 @@ const requireThat = (condition, label) => {
   if (!condition) throw new IntegrationFailure(label);
 };
 
+function localSignedDownload(value) {
+  const url = new URL(value);
+  requireThat(
+    url.pathname.startsWith('/storage/v1/object/sign/issue-media/') &&
+      !url.username &&
+      !url.password &&
+      (url.origin === origin ||
+        (url.protocol === 'http:' &&
+          url.port === '8000' &&
+          ['kong', 'supabase_kong_urban-echo-local'].includes(url.hostname))),
+    'NONLOCAL_SIGNED_DOWNLOAD',
+  );
+  return origin + url.pathname + url.search;
+}
+
 async function localFetch(input, init) {
   const url = new URL(input instanceof Request ? input.url : input);
   requireThat(
@@ -290,7 +305,7 @@ async function main() {
     call(actor, 'media_read', { media_id: reservation.media_id });
   async function verifyDownload(actor, reservation, bytes) {
     const signed = good(await sign(actor, reservation), 'SIGNED_READ_FAILED');
-    const response = await localFetch(signed.url);
+    const response = await localFetch(localSignedDownload(signed.url));
     requireThat(
       response.ok &&
         digest(Buffer.from(await response.arrayBuffer())) === digest(bytes),
@@ -642,7 +657,7 @@ async function main() {
     'DOWNLOAD_TTL',
   );
   await sleep(downloadMs - Date.now() + 5_000);
-  const stale = await localFetch(signed.url);
+  const stale = await localFetch(localSignedDownload(signed.url));
   requireThat([400, 401, 403, 404].includes(stale.status), 'EXPIRED_DOWNLOAD');
   await verifyDownload(staff, item, bytes);
   console.log('PASS signed download expiry and renewal');
