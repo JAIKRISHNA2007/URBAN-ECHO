@@ -1,0 +1,517 @@
+import { execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createClient } from '@supabase/supabase-js';
+
+// Synthetic 16×16 gradient fixtures from the Stage 4 decoder regression tests.
+const images = {
+  'image/jpeg':
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAQABADAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAcI/8QAFxAAAwEAAAAAAAAAAAAAAAAAAAEVUv/EABYBAQEBAAAAAAAAAAAAAAAAAAAIBP/EABcRAAMBAAAAAAAAAAAAAAAAAAAWYhf/2gAMAwEAAhEDEQA/AMsXVszZ1BfD5QurYzqA+UTy6tl551BFj5QurYzqA+Uf/9k=',
+  'image/png':
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQBAMAAADt3eJSAAAAMFBMVEX/AADuABHdACLMADO7AESqAFWZAGaIAHd3AIhmAJlVAKpEALszAMwiAN0RAO4AAP8lworGAAAAO0lEQVQI1zXBwQAAIQAAwVVIIYUUUkghhRRSSCGFUziFFFKozzYDTxBRJJFFEVU00cUQU3ziF0tscXQBlZU/wUAVODIAAAAASUVORK5CYII=',
+  'image/webp':
+    'UklGRkoAAABXRUJQVlA4ID4AAAAwAgCdASoQABAAAgA0JbACdGuA/wAFu1l1EAD+9YZ6ZaqopAwE3//bTZX7eTX/3CMKP/+5zPdRWtkLpAAAAA==',
+};
+
+const origin = 'http://127.0.0.1:54321';
+const bucket = 'issue-media';
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const jpg = 'image/jpeg';
+const png = 'image/png';
+const fixture = (mime) => Buffer.from(images[mime], 'base64');
+const blob = (bytes, mime) => new Blob([bytes], { type: mime });
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+class IntegrationFailure extends Error {}
+const requireThat = (condition, label) => {
+  if (!condition) throw new IntegrationFailure(label);
+};
+
+async function localFetch(input, init) {
+  const url = new URL(input instanceof Request ? input.url : input);
+  requireThat(
+    url.origin === origin && !url.username && !url.password,
+    'NONLOCAL_ENDPOINT',
+  );
+  return fetch(input, {
+    ...init,
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+}
+
+async function main() {
+  const status = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+  const api = new URL(status.API_URL);
+  const db = new URL(status.DB_URL);
+  requireThat(
+    api.origin === origin &&
+      api.pathname === '/' &&
+      !api.username &&
+      !api.password &&
+      ['postgresql:', 'postgres:'].includes(db.protocol) &&
+      db.hostname === '127.0.0.1' &&
+      db.port === '54322' &&
+      db.pathname === '/postgres' &&
+      db.search === '',
+    'NONLOCAL_STACK',
+  );
+  const publicKey = status.PUBLISHABLE_KEY ?? status.ANON_KEY;
+  const serviceKey = status.SECRET_KEY ?? status.SERVICE_ROLE_KEY;
+  requireThat(
+    publicKey && serviceKey && publicKey !== serviceKey,
+    'MISSING_LOCAL_KEYS',
+  );
+  const sql = (query) =>
+    execFileSync(
+      'psql',
+      [
+        '-XAtq',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-h',
+        '127.0.0.1',
+        '-p',
+        '54322',
+        '-U',
+        decodeURIComponent(db.username),
+        '-d',
+        'postgres',
+      ],
+      {
+        input: query,
+        encoding: 'utf8',
+        timeout: 15_000,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: {
+          PATH: process.env.PATH,
+          PGPASSWORD: decodeURIComponent(db.password),
+          PGCONNECT_TIMEOUT: '5',
+        },
+      },
+    ).trim();
+  const versions =
+    '20261127144209,20261127144410,20261128044744,20261130052954';
+  requireThat(
+    sql(
+      "select string_agg(version, ',' order by version) from supabase_migrations.schema_migrations",
+    ) === versions,
+    'MIGRATION_HISTORY',
+  );
+  requireThat(
+    sql(`
+    select count(*) from storage.buckets
+    where id='issue-media' and not public and file_size_limit=5242880
+      and allowed_mime_types @> array['image/jpeg','image/png','image/webp']::text[];
+    select count(*) from public.villages;
+    select count(*) from public.villages where code in ('DEMO-A','DEMO-B') and enrollment_code_hash='disabled';
+  `) === '1\n2\n2',
+    'FICTIONAL_STACK_OR_BUCKET',
+  );
+  console.log(
+    'PASS four migrations, two closed fictional villages, and private bucket',
+  );
+
+  const makeClient = (key) =>
+    createClient(origin, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: { fetch: localFetch },
+    });
+  const admin = makeClient(serviceKey);
+  const anonymous = makeClient(publicKey).storage.from(bucket);
+  async function account(label, village, role) {
+    const email = `${label}-${randomUUID()}@example.com`;
+    const password = randomUUID() + randomUUID();
+    const created = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    const id = created.data?.user?.id;
+    requireThat(!created.error && uuid.test(id ?? ''), 'LOCAL_AUTH_CREATE');
+    if (village) {
+      sql(`insert into public.memberships(user_id,village_id,role,active)
+        select '${id}',id,'${role}',true from public.villages where code='${village}';`);
+    }
+    const client = makeClient(publicKey);
+    const login = await client.auth.signInWithPassword({ email, password });
+    requireThat(
+      !login.error && login.data.session?.access_token,
+      'LOCAL_AUTH_LOGIN',
+    );
+    return {
+      token: login.data.session.access_token,
+      storage: client.storage.from(bucket),
+    };
+  }
+  const owner = await account('owner', 'DEMO-A', 'resident');
+  const peer = await account('peer', 'DEMO-A', 'resident');
+  const staff = await account('staff', 'DEMO-A', 'staff');
+  const outside = await account('outside', 'DEMO-B', 'staff');
+  const unenrolled = await account('unenrolled');
+  async function call(actor, action, payload, id = randomUUID()) {
+    const response = await localFetch(`${origin}/functions/v1/api`, {
+      method: 'POST',
+      headers: {
+        apikey: publicKey,
+        authorization: `Bearer ${actor.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ api_version: 1, request_id: id, action, payload }),
+    });
+    const body = await response.json().catch(() => null);
+    return { status: response.status, body };
+  }
+  const startDeadline = Date.now() + 90_000;
+  let ready = false;
+  while (Date.now() < startDeadline) {
+    const result = await call(owner, 'me', {}).catch(() => null);
+    if (result?.status === 200 && result.body?.ok) {
+      ready = true;
+      break;
+    }
+    await sleep(2_000);
+  }
+  requireThat(ready, 'EDGE_STARTUP_OR_AUTH');
+  const good = (result, label) => {
+    requireThat(result.status === 200 && result.body?.ok === true, label);
+    return result.body.data;
+  };
+  const denied = (result, code, label) => {
+    requireThat(
+      result.status >= 400 &&
+        result.status < 500 &&
+        result.body?.error?.code === code,
+      label,
+    );
+  };
+  const storageDenied = (result, label) => {
+    const status = Number(result.error?.statusCode ?? result.error?.status);
+    requireThat(
+      [400, 401, 403, 404, 409, 413, 415, 422].includes(status),
+      label,
+    );
+  };
+  const reportPayload = (id) => ({
+    category: 'roads',
+    description: 'Fictional report for local integration',
+    location: {
+      lat: 12.9,
+      lng: 80,
+      accuracy_m: null,
+      source: 'manual',
+      landmark: null,
+    },
+    visibility: 'anonymous',
+    media_ids: [id],
+    user_severity: null,
+    ai_consent: false,
+    source_language: 'en',
+  });
+  const reserve = async (mime, size, operationId) => {
+    const data = good(
+      await call(
+        owner,
+        'upload_reserve',
+        {
+          purpose: 'report',
+          mime_type: mime,
+          byte_size: size,
+        },
+        operationId,
+      ),
+      'RESERVATION_FAILED',
+    );
+    requireThat(
+      uuid.test(data.media_id) && data.upload_token && data.storage_path,
+      'RESERVATION_SHAPE',
+    );
+    return data;
+  };
+  const upload = (reservation, bytes, mime, options = {}) =>
+    anonymous.uploadToSignedUrl(
+      options.path ?? reservation.storage_path,
+      options.token ?? reservation.upload_token,
+      blob(bytes, mime),
+      { contentType: mime, upsert: options.upsert ?? false },
+    );
+  const attach = (reservation, id, actor = owner) =>
+    call(actor, 'report_create', reportPayload(reservation.media_id), id);
+  const sign = (actor, reservation) =>
+    call(actor, 'media_read', { media_id: reservation.media_id });
+  async function verifyDownload(actor, reservation, bytes) {
+    const signed = good(await sign(actor, reservation), 'SIGNED_READ_FAILED');
+    const response = await localFetch(signed.url);
+    requireThat(
+      response.ok &&
+        digest(Buffer.from(await response.arrayBuffer())) === digest(bytes),
+      'SIGNED_DOWNLOAD_DIGEST',
+    );
+    return signed;
+  }
+
+  // Require actual Edge decode of every format before running the rest of the matrix.
+  const approved = [];
+  for (const mime of Object.keys(images)) {
+    try {
+      const bytes = fixture(mime);
+      const item = await reserve(mime, bytes.length);
+      requireThat(
+        !(await upload(item, bytes, mime)).error,
+        'SIGNED_UPLOAD_FAILED',
+      );
+      const result = good(await attach(item), 'EDGE_DECODE_OR_ATTACH');
+      approved.push({ item, mime, bytes, result });
+      console.log(`PASS actual Edge decode and attachment: ${mime}`);
+    } catch (error) {
+      const label =
+        error.message === 'EDGE_DECODE_OR_ATTACH'
+          ? error.message
+          : 'FIXTURE_OR_STORAGE_SETUP';
+      console.error(`FAIL ${mime}: ${label}`);
+    }
+  }
+  requireThat(approved.length === 3, 'EDGE_CODEC_MATRIX');
+
+  for (const { item, bytes } of approved)
+    await verifyDownload(owner, item, bytes);
+  const { item, bytes, mime } = approved[0];
+  await verifyDownload(staff, item, bytes);
+  for (const actor of [peer, outside])
+    denied(await sign(actor, item), 'not_found', 'SCOPED_MEDIA_READ');
+  denied(await sign(unenrolled, item), 'forbidden', 'UNENROLLED_MEDIA_READ');
+  for (const storage of [anonymous, owner.storage, outside.storage]) {
+    storageDenied(
+      await storage.download(item.storage_path),
+      'DIRECT_PRIVATE_READ',
+    );
+  }
+  const replacement = Buffer.from(bytes);
+  replacement[replacement.length - 1] ^= 1;
+  for (const upsert of [false, true]) {
+    storageDenied(
+      await upload(item, replacement, mime, { upsert }),
+      'SIGNED_OVERWRITE',
+    );
+  }
+  await verifyDownload(owner, item, bytes);
+  console.log(
+    'PASS signed downloads, private read restrictions, and overwrite protection',
+  );
+
+  const pending = await reserve(mime, bytes.length);
+  const wrong = pending.storage_path.replace(pending.media_id, randomUUID());
+  storageDenied(
+    await upload(pending, bytes, mime, { path: wrong }),
+    'WRONG_PATH',
+  );
+  storageDenied(
+    await upload(pending, bytes, mime, { token: 'invalid-token' }),
+    'TAMPERED_TOKEN',
+  );
+  storageDenied(
+    await upload(pending, bytes, mime, { token: '' }),
+    'MISSING_TOKEN',
+  );
+  for (const storage of [anonymous, owner.storage]) {
+    storageDenied(
+      await storage.upload(pending.storage_path, blob(bytes, mime)),
+      'DIRECT_PRIVATE_WRITE',
+    );
+  }
+  requireThat(
+    !(await upload(pending, bytes, mime)).error,
+    'FOLLOWUP_SIGNED_UPLOAD',
+  );
+  for (const actor of [peer, outside])
+    denied(
+      await attach(pending, randomUUID(), actor),
+      'invalid_media',
+      'NONOWNER_ATTACHMENT',
+    );
+  denied(
+    await attach(pending, randomUUID(), unenrolled),
+    'forbidden',
+    'UNENROLLED_ATTACHMENT',
+  );
+  console.log('PASS upload capability and attachment ownership');
+
+  const totals = () =>
+    sql(`select count(*) from public.reports;
+    select count(*) from public.issues;
+    select count(*) from public.media where state='attached';
+    select count(*) from public.request_receipts where action='report_create';`);
+  const before = totals();
+  const oversized = Buffer.alloc(5 * 1024 * 1024 + 1);
+  const largeSlot = await reserve(jpg, bytes.length);
+  storageDenied(
+    await upload(largeSlot, oversized, jpg),
+    'OVERSIZED_STORAGE_UPLOAD',
+  );
+  denied(
+    await call(owner, 'upload_reserve', {
+      purpose: 'report',
+      mime_type: jpg,
+      byte_size: oversized.length,
+    }),
+    'invalid_request',
+    'OVERSIZED_RESERVATION',
+  );
+  const overDimensions = fixture(png);
+  overDimensions.writeUInt32BE(4097, 16);
+  const overPixels = fixture(png);
+  overPixels.writeUInt32BE(2500, 16);
+  overPixels.writeUInt32BE(2500, 20);
+  const damaged = fixture(jpg);
+  damaged[damaged.indexOf(Buffer.from([255, 192])) + 11] = 0;
+  for (const [content, type, size] of [
+    [fixture(jpg).subarray(0, -3), jpg],
+    [damaged, jpg],
+    [fixture(png), jpg],
+    [fixture(jpg), jpg, fixture(jpg).length + 1],
+    [overDimensions, png],
+    [overPixels, png],
+  ]) {
+    const slot = await reserve(type, size ?? content.length);
+    requireThat(
+      !(await upload(slot, content, type)).error,
+      'INVALID_FIXTURE_STORAGE_SETUP',
+    );
+    denied(await attach(slot), 'invalid_media', 'INVALID_IMAGE_ACCEPTED');
+    requireThat(
+      sql(`select state from public.media where id='${slot.media_id}'`) ===
+        'reserved',
+      'FAILED_ATTACHMENT_CONSUMED',
+    );
+  }
+  requireThat(totals() === before, 'INVALID_IMAGES_CHANGED_DOMAIN');
+  console.log(
+    'PASS invalid media leaves no reports, issues, attachments or receipts',
+  );
+
+  const reservationRequest = randomUUID();
+  const expired = await reserve(mime, bytes.length, reservationRequest);
+  requireThat(
+    !(await upload(expired, bytes, mime)).error,
+    'EXPIRED_RESERVATION_FIXTURE_UPLOAD',
+  );
+  sql(`update public.media set created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour'
+    where id='${expired.media_id}';`);
+  denied(
+    await call(
+      owner,
+      'upload_reserve',
+      {
+        purpose: 'report',
+        mime_type: mime,
+        byte_size: bytes.length,
+      },
+      reservationRequest,
+    ),
+    'request_conflict',
+    'EXPIRED_RESERVATION_REISSUED',
+  );
+  denied(
+    await attach(expired),
+    'invalid_media',
+    'EXPIRED_RESERVATION_ATTACHED',
+  );
+
+  const concurrent = await Promise.all([
+    attach(pending, randomUUID()),
+    attach(pending, randomUUID()),
+  ]);
+  const winners = concurrent.filter(
+    (result) => result.status === 200 && result.body?.ok,
+  );
+  requireThat(winners.length === 1, 'CONCURRENT_WINNER_COUNT');
+  const loser = concurrent.find((result) => result !== winners[0]);
+  requireThat(
+    (loser.status === 400 && loser.body?.error?.code === 'invalid_media') ||
+      (loser.status === 503 && loser.body?.error?.code === 'unavailable'),
+    'CONCURRENT_LOSER_STATUS',
+  );
+  const expected = before
+    .split('\n')
+    .map((value) => String(Number(value) + 1))
+    .join('\n');
+  requireThat(totals() === expected, 'CONCURRENT_DUPLICATE_ROWS');
+
+  const retrySlot = await reserve(mime, bytes.length);
+  requireThat(
+    !(await upload(retrySlot, bytes, mime)).error,
+    'RETRY_FIXTURE_UPLOAD',
+  );
+  const sameId = randomUUID();
+  const first = good(
+    await attach(retrySlot, sameId),
+    'IDEMPOTENT_INITIAL_REPORT',
+  );
+  const second = good(
+    await attach(retrySlot, sameId),
+    'IDEMPOTENT_RETRY_REPORT',
+  );
+  requireThat(
+    first.report_id === second.report_id &&
+      first.issue_id === second.issue_id &&
+      first.reference === second.reference &&
+      first.issue_reference === second.issue_reference,
+    'IDEMPOTENT_RECEIPT_CHANGED',
+  );
+  const afterRetry = expected
+    .split('\n')
+    .map((value) => String(Number(value) + 1))
+    .join('\n');
+  requireThat(totals() === afterRetry, 'IDEMPOTENT_DUPLICATE_ROWS');
+  console.log(
+    'PASS reservation expiry, concurrent attachment and identical retry',
+  );
+
+  const signed = await verifyDownload(staff, item, bytes);
+  const tokenSlot = await reserve(mime, bytes.length);
+  const encoded = tokenSlot.upload_token.split('.')[1];
+  const uploadMs =
+    JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')).exp * 1000;
+  const downloadMs = Date.parse(signed.expires_at);
+  const now = Date.now();
+  requireThat(
+    uploadMs - now > 7_100_000 && uploadMs - now <= 7_210_000,
+    'UPLOAD_TTL',
+  );
+  requireThat(
+    Number.isFinite(downloadMs) &&
+      downloadMs <= now + 300_000 &&
+      downloadMs > now,
+    'DOWNLOAD_TTL',
+  );
+  await sleep(downloadMs - Date.now() + 5_000);
+  const stale = await localFetch(signed.url);
+  requireThat([400, 401, 403, 404].includes(stale.status), 'EXPIRED_DOWNLOAD');
+  await verifyDownload(staff, item, bytes);
+  console.log('PASS signed download expiry and renewal');
+  await sleep(uploadMs - Date.now() + 5_000);
+  storageDenied(await upload(tokenSlot, bytes, mime), 'EXPIRED_UPLOAD_TOKEN');
+  requireThat(
+    sql(`select count(*) from storage.objects where bucket_id='issue-media'
+    and name=(select storage_path from public.media where id='${tokenSlot.media_id}')`) ===
+      '0',
+    'EXPIRED_TOKEN_WROTE_OBJECT',
+  );
+  console.log('PASS real two-hour signed upload expiry');
+}
+
+try {
+  await main();
+} catch (error) {
+  // Native SDK, HTTP and SQL errors may contain secrets. Emit only fixed assertion codes.
+  console.error(
+    error instanceof IntegrationFailure
+      ? `FAIL ${error.message}`
+      : 'FAIL LOCAL_INTEGRATION_ERROR',
+  );
+  process.exitCode = 1;
+}

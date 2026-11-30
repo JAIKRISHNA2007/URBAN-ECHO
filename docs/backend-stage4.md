@@ -213,3 +213,58 @@ mechanism. The existing live frontend adapter's non-2xx error mapping remains
 a coordination item with its owner. Personal administrator login, hosted role
 testing and live browser authentication remain pending as recorded in the
 bootstrap runbook.
+
+## Manual GitHub Actions integration
+
+`stage4-storage-integration.yml` is a separate, dispatch-only workflow. It
+uses a standard GitHub-hosted `ubuntu-24.04` runner with read-only repository
+permissions. It requires an owner-approved full SHA in the repository Actions
+variable `STAGE4_APPROVED_SHA`, the same SHA as the dispatch input, and a
+`feature/backend` ref resolving to that exact SHA. It checks ancestry against
+the published Stage 4 checkpoint. The test checks 10 GiB free on the checkout
+and Docker filesystems before setup and again before stack startup. The
+working environment is the local stack only, with disposable accounts and
+credentials, public enrollment closed, JWT verification enabled and AI off.
+
+The harness verifies all four migrations and the private bucket, then submits
+genuine JPEG, PNG and WebP via signed upload and calls the real Edge report
+action. If a format fails, the run reports each codec result and stops before
+the remaining matrix. A complete run checks signed transfers, denial and
+overwrite cases, resource limits, ownership, village isolation, row counts
+after failures, reservation and signed-link expiry, and concurrent and
+idempotent attachment. The upload expiry test waits for the provider's real
+two-hour lifetime. The job has a 180-minute cap and keeps raw diagnostics and
+credentials on the runner. The cleanup step reports Edge and Storage image
+tags and digests when available, stops only the disposable stack and deletes
+temporary files. Abrupt job termination still discards the runner VM.
+
+Local validation passed workflow linting, YAML policy checks, shell and Node
+syntax checks, rejection of nonlocal stack settings, the secret scan, repo
+formatting, type checking, contract parity and the Vitest suite. The real
+Edge and Storage matrix is still pending. Native decoding in the selected Edge image
+may fail as described above. No WASM codec is installed by this workflow.
+Confirm the repository is public and uses the standard hosted runner before
+dispatch. A larger runner or a private repository would require a new cost
+review. The workflow skips private repositories and uploads no artifacts.
+
+### Owner approvals before dispatch
+
+1. Review the workflow and harness and separately authorize committing and
+   pushing them to `feature/backend`. Record the final reviewed commit SHA.
+2. Confirm repository Actions is enabled, the pinned checkout and setup-node
+   actions are permitted, the repository remains public and the dispatcher
+   has write access. Confirm standard hosted runner usage incurs no charges.
+3. Separately approve a workflow-only change on the default branch. From
+   `main`, prepare a narrow PR containing only
+   `.github/workflows/stage4-storage-integration.yml` copied byte-for-byte from
+   the reviewed feature revision. Review its diff and merge that PR through
+   normal branch protection if approved. Keep the harness, migrations, app
+   code and existing CI out of that PR. GitHub requires this registration for
+   manual dispatch. The existing CI can run on the registration PR and on
+   the eventual push to `main`. The Storage workflow requires manual dispatch.
+4. Set repository **Settings → Secrets and variables → Actions → Variables →
+   STAGE4_APPROVED_SHA** to the reviewed feature commit. With separate approval
+   to run, open **Actions → Stage 4 Storage integration → Run workflow**,
+   select `feature/backend`, and paste the same full SHA in
+   `approved_revision`. A branch movement or missing approval variable fails
+   preflight. Obtain a new approval before changing the allowed SHA.
