@@ -10,7 +10,10 @@ test -n "${CIVIC_DB_URL:-}" || fail 'CIVIC_DB_URL is unavailable'
 pass 'both environment credentials are present'
 
 # Only the approved pooler hostname may be written to a private scratch file.
-node >"$temp/host" <<'JS'
+ca_source=.deployment-control/.github/certs/ryhkgewtloifyohswxhk-ca.crt
+test -s "$ca_source" || fail 'reviewed Supabase project CA is missing'
+install -m 600 "$ca_source" "$temp/project-ca.crt"
+node - "$temp" >"$temp/host" <<'JS'
 const die = (message) => {
   console.error('::error::Stage 4 preflight: ' + message);
   process.exit(1);
@@ -38,13 +41,26 @@ if (u.searchParams.get('sslmode') !== 'verify-full') die('sslmode must be verify
 if (u.searchParams.get('sslrootcert') !== '/etc/ssl/certs/ca-certificates.crt')
   die('sslrootcert must reference the runner CA bundle');
 if ([...u.searchParams].length !== 2) die('unexpected or duplicate URI parameters');
+const fs = require('node:fs');
+const { X509Certificate } = require('node:crypto');
+const caPath = process.argv[2] + '/project-ca.crt';
+try {
+  const cert = new X509Certificate(fs.readFileSync(caPath));
+  if (!cert.ca || Date.now() < Date.parse(cert.validFrom) || Date.now() >= Date.parse(cert.validTo))
+    die('project CA is invalid or outside its validity period');
+} catch { die('project CA cannot be parsed'); }
+// Preserve the original encoded credentials. Replace only the validated query.
+const query = new URLSearchParams({sslmode: 'verify-full', sslrootcert: caPath});
+fs.writeFileSync(process.argv[2] + '/db-uri', value.slice(0, value.indexOf('?')) + '?' + query, {mode: 0o600});
 console.log(u.hostname);
 JS
-pass 'pooler URI and TLS options match deployment policy'
+CIVIC_DB_URL=$(<"$temp/db-uri")
+export CIVIC_DB_URL
+rm -- "$temp/db-uri"
+pass 'pooler URI uses verify-full and the reviewed project CA'
 read -r pooler < "$temp/host"
 getent ahosts "$pooler" >"$temp/dns" 2>&1 || fail 'pooler DNS lookup failed'
 pass 'pooler DNS lookup'
-test -r /etc/ssl/certs/ca-certificates.crt || fail 'runner CA bundle is unavailable'
 command -v psql >/dev/null || fail 'PostgreSQL client is unavailable'
 db() {
   # The validated URI requires verify-full. Disable GSS encryption so this
