@@ -1,0 +1,28 @@
+# Backend and Panchayat acceptance
+
+The specification uses F01–F20 and T01–T23. The following fourteen review areas group those IDs for sign-off. A literal separately numbered list of fourteen was not supplied. SQL, adapter and browser fixtures are distinct from acceptance on a running stack.
+
+| Area                                       | Evidence and outstanding acceptance                                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Auth and membership (F01)               | Password login and village membership tests. Staging must verify fresh JWTs for resident, staff and admin. Citizen login UI belongs to Anuj.                                                                              |
+| 2. Complaint intake and evidence (F02)     | Stage 4 signed Storage matrix. New staging flow submits a fictional complaint through the Edge API.                                                                                                                       |
+| 3. AI and manual review (F03–06)           | Staff manual review and version guards implemented. Jai must integrate and validate the private worker and fallback.                                                                                                      |
+| 4. Feed, tracking and privacy (F07)        | Scoped feed, timeline, votes and private evidence policies. Resident UI still needs integration.                                                                                                                          |
+| 5. Queue and detail (F08)                  | Admin routes, filters, pagination, detail and optimistic version checks. Verify signed-in deep link.                                                                                                                      |
+| 6. Assignment and roles (F01/F08)          | Human-confirmed assignment, active teams, admin membership mutations. Verify signed-in staff denial and admin directory.                                                                                                  |
+| 7. State transitions and audit (F08/F20)   | Transactional events, audit records, rejection and referral reasons. Stage workflow exercises assignment through resolution.                                                                                              |
+| 8. SLA and escalation (F09)                | Isolated PostgreSQL Cron execution and repeat-run deduplication previously tested. Staging checks actual admin escalation.                                                                                                |
+| 9. Proof, feedback and reopening (F10)     | Decoder test and SQL review checks. New stage uses a documented admin proof exception. First integrated after-photo resolution transfer still requires verification.                                                      |
+| 10. Tamil, English and accessibility (F11) | Bilingual admin module, keyboard-native controls, responsive cards. Signed-out widths tested. Native Tamil review, signed-in keyboard/focus and long-label layouts remain acceptance items.                               |
+| 11. Inbox, Realtime and push (F12/F17)     | Own-recipient notifications and polling. Stage requires actual Realtime delivery. Firebase sender and adapter use fixture tests. Delivery stays off.                                                                      |
+| 12. Metrics and hotspots (F13)             | PostGIS approved-issue grid, actual elapsed-time medians, Recharts and MapLibre. Approve style URL, attribution, tile licence and usage budget before map acceptance.                                                     |
+| 13. Rewards (F16)                          | Append-only entries, deduplication and reversals. Team must explicitly approve award timing at resolution and treatment of merged reports.                                                                                |
+| 14. Integration and security (F20)         | Service-only RPCs, signed storage, RLS and village boundaries. Complete local-stack workflow, review artifacts and advisors before release. Citizen PWA/offline and voice remain separate F14/F15/F18 owner integrations. |
+
+## Handoffs
+
+Anuj wires the existing Auth and citizen pages, subscribes to own notifications and refreshes authorized queries. Bind the Firebase adapter to the approved SDK instance and the existing service-worker registration. Request permission after an explicit opt-in. Revoke before logout. Test permission denial, a shared device, invalid token and background receipt. Keep the trusted sender unscheduled until those pass. Review Tamil and touch targets with the admin owner.
+
+Jai verifies the worker against shared job ports, leases, retries, consent and redaction on fictional inputs. Review duplicate suggestions against staff decisions and ensure official state remains staff-controlled. Coordinate reward attribution for merged contributions.
+
+Jeevesh reviews audit/RLS results, map licensing and joint reward-policy approval. Run the isolated staging workflow against the reviewed revision. Retain results before requesting the protected Stage 4 baseline check. Follow backend-phases-release.md for the deployment sequence and rollback.

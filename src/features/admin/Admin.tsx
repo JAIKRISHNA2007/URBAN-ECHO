@@ -74,7 +74,7 @@ function Village({ admin, village }: { admin: boolean; village: string }) {
     <>
       <AppHeader />
       {publicEnvironment.dataMode === 'mock' && <DemoBanner />}
-      <main className="mx-auto grid max-w-[75rem] gap-5 p-4">
+      <main className="mx-auto grid w-full max-w-[75rem] min-w-0 gap-5 p-4 [overflow-wrap:anywhere] sm:p-6 [&_fieldset]:min-w-0 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:font-semibold [&_input]:max-w-full [&_input:not([type=checkbox])]:min-h-11 [&_section]:min-w-0 [&_select]:min-h-11 [&_select]:max-w-full [&_textarea]:max-w-full">
         <h1 className="text-2xl font-bold">{village}</h1>
         <Navigation admin={admin} />
         <QueryClientProvider client={viewCache}>
