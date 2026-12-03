@@ -111,8 +111,10 @@ async function main() {
         },
       },
     ).trim();
+  const staging = process.argv[3] === 'staging';
   const versions =
-    '20261127144209,20261127144410,20261128044744,20261130052954';
+    '20261127144209,20261127144410,20261128044744,20261130052954' +
+    (staging ? ',20261202090000,20261202090100' : '');
   requireThat(
     sql(
       "select string_agg(version, ',' order by version) from supabase_migrations.schema_migrations",
@@ -130,7 +132,7 @@ async function main() {
     'FICTIONAL_STACK_OR_BUCKET',
   );
   console.log(
-    'PASS four migrations, two closed fictional villages, and private bucket',
+    'PASS expected migrations, two closed fictional villages, and private bucket',
   );
 
   const makeClient = (key) =>
@@ -165,6 +167,8 @@ async function main() {
       'LOCAL_AUTH_LOGIN',
     );
     return {
+      id,
+      client,
       token: login.data.session.access_token,
       storage: client.storage.from(bucket),
     };
@@ -272,6 +276,123 @@ async function main() {
     ai_consent: false,
     source_language: 'en',
   });
+  if (staging) {
+    const administrator = await account('administrator', 'DEMO-A', 'admin');
+    const act = async (user, name, payload) =>
+      good(await call(user, name, payload), name);
+    const issue = await act(owner, 'report_create', reportPayload(null));
+    const id = issue.issue_id;
+    requireThat(uuid.test(id), 'ISSUE_ID');
+    denied(
+      await call(outside, 'admin_issue_get', { issue_id: id }),
+      'not_found',
+      'VILLAGE_ISOLATION',
+    );
+    denied(
+      await call(owner, 'admin_staff_list', {}),
+      'forbidden',
+      'RESIDENT_DENIED',
+    );
+    await act(administrator, 'admin_staff_list', {});
+    const channel = owner.client.channel('acceptance-inbox');
+    let observed = false;
+    channel.on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'notifications',
+        filter: 'user_id=eq.' + owner.id,
+      },
+      (change) => {
+        if (change.new.issue_id === id && change.new.user_id === owner.id)
+          observed = true;
+      },
+    );
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new IntegrationFailure('REALTIME_SUBSCRIBE')),
+        15000,
+      );
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+    try {
+      let step = await act(staff, 'admin_review', {
+        issue_id: id,
+        expected_version: 1,
+        category: 'roads',
+        public_visible: false,
+        public_summary: null,
+        official_priority: null,
+        verified_severity: 2,
+        reason: 'Fixture verified',
+      });
+      const rules = await act(staff, 'admin_routing_list', {});
+      step = await act(staff, 'admin_assign', {
+        issue_id: id,
+        expected_version: step.version,
+        team_id: rules.items.find((r) => r.category === 'roads').team_id,
+        user_id: null,
+      });
+      step = await act(staff, 'admin_transition', {
+        issue_id: id,
+        expected_version: step.version,
+        to_status: 'in_progress',
+        reason: 'Fixture repair',
+      });
+      sql(
+        "update public.issues set resolution_due_at=now()-interval '1 hour' where id='" +
+          id +
+          "'",
+      );
+      requireThat(
+        sql('select civic_private.escalate_overdue()') === '1',
+        'ESCALATION',
+      );
+      requireThat(
+        sql('select civic_private.escalate_overdue()') === '0',
+        'ESCALATION_REPLAY',
+      );
+      const resolved = await act(administrator, 'admin_resolve', {
+        issue_id: id,
+        expected_version: step.version,
+        action_summary: 'Fixture repair complete',
+        media_ids: [],
+        exception_reason: 'Fixture camera unavailable',
+      });
+      const feedback = await act(owner, 'feedback_create', {
+        issue_id: id,
+        resolution_id: resolved.resolution_id,
+        decision: 'confirmed',
+        rating: 5,
+        comment: null,
+      });
+      await act(staff, 'admin_feedback_decide', {
+        feedback_id: feedback.feedback_id,
+        issue_id: id,
+        expected_version: resolved.version,
+        decision: 'accepted',
+        reason: 'Verified',
+      });
+      requireThat(
+        (await act(owner, 'rewards_get', {})).points === 12,
+        'REWARD_BALANCE',
+      );
+      for (let i = 0; i < 30 && !observed; i++) await sleep(500);
+      requireThat(observed, 'REALTIME_DELIVERY');
+      console.log(
+        'PASS signed-in complaint lifecycle, feedback, rewards, escalation, Realtime and village isolation',
+      );
+    } finally {
+      await owner.client.removeChannel(channel);
+    }
+    return;
+  }
   const reserve = async (mime, size, operationId) => {
     const data = good(
       await call(

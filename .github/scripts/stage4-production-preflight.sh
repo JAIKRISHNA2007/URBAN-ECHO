@@ -118,22 +118,18 @@ docker info >"$temp/docker" 2>&1 || fail 'Docker is unavailable'
 cli_read() {
   local label=$1
   shift
-  if ! "$cli" "$@" >"$temp/$label" 2>&1; then
-    if grep -Eiq 'AccessTokenRequiredError|unauthorized|HTTP 401|\(401\)' "$temp/$label"; then
+  if ! "$cli" "$@" >"$temp/$label" 2>"$temp/$label.err"; then
+    if grep -Eiq 'AccessTokenRequiredError|unauthorized|HTTP 401|\(401\)' "$temp/$label" "$temp/$label.err"; then
       fail "$label rejected Supabase CLI authentication"
     fi
-    if grep -Eiq 'forbidden|HTTP 403|\(403\)' "$temp/$label"; then
+    if grep -Eiq 'forbidden|HTTP 403|\(403\)' "$temp/$label" "$temp/$label.err"; then
       fail "$label denied project read permissions"
     fi
     fail "$label failed to complete"
   fi
 }
 cli_read functions functions list --remote="$PROJECT" --output json
-node - "$temp/functions" 2>"$temp/api-check.err" <<'JS' || fail 'hosted api version, status or JWT baseline differs'
-const raw = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
-const api = (Array.isArray(raw) ? raw : raw.functions)?.find(f => f.slug === 'api');
-if (api?.version !== 3 || api.status !== 'ACTIVE' || api.verify_jwt !== true || api.updated_at !== 1795848857778) process.exit(1);
-JS
+node .deployment-control/.github/scripts/check-api.mjs "$temp/functions" baseline || fail 'api metadata validation failed'
 cli_read secrets secrets list --remote="$PROJECT"
 if grep -Eq 'AI_ENABLED|CIVIC_LOCAL_MEDIA_DIAGNOSTICS' "$temp/secrets"; then
   fail 'AI or diagnostics secret is present'

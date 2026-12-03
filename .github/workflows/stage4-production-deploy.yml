@@ -98,10 +98,5 @@ jobs:
           "$cli" functions deploy api --remote="$PROJECT" --use-docker >"$temp/deploy" 2>&1 || fail 'Docker Edge deployment failed; inspect hosted state'
           grep -q 'script size:' "$temp/deploy" || fail 'Docker bundle marker absent; inspect hosted function'
           cli_read functions functions list --remote="$PROJECT" --output json
-          node - "$temp/functions" 2>"$temp/api-check.err" <<'JS' || fail 'new api version, ACTIVE status or JWT verification did not match'
-          const raw = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
-          const api = (Array.isArray(raw) ? raw : raw.functions)?.find(f => f.slug === 'api');
-          if (!api || api.version <= 3 || api.status !== 'ACTIVE' || api.verify_jwt !== true) process.exit(1);
-          console.log(`Deployed api version ${api.version}, ACTIVE with JWT verification`);
-          JS
+          node .deployment-control/.github/scripts/check-api.mjs "$temp/functions" deployed || fail 'api metadata validation failed'
           echo 'Docker deployment returned success. Verify active version, JWT, CORS and advisors before declaring operational.'

@@ -43,7 +43,7 @@ cleanup() {
 
 case "${1:-}" in
   cleanup) cleanup; exit ;;
-  run) ;;
+  run|staging) ;;
   *) exit 2 ;;
 esac
 
@@ -80,4 +80,4 @@ setsid "${cli[@]}" functions serve api --env-file "$scratch/edge.env" > "$scratc
 echo "$!" > "$scratch/edge.pid"
 
 phase=storage-matrix
-node tests/integration/stage4-storage.mjs "$scratch/status.json"
+node tests/integration/stage4-storage.mjs "$scratch/status.json" "$1"
