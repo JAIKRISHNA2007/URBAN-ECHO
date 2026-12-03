@@ -63,13 +63,27 @@ mkdir "$scratch"
 mkdir "$SUPABASE_HOME"
 test "$("${cli[@]}" --version 2>"$scratch/version.log")" = 3.4.0
 
-phase=local-stack
-touch "$scratch/stack-started"
-timeout 15m "${cli[@]}" start --exclude edge-runtime > "$scratch/start.log" 2>&1
-timeout 60s "${cli[@]}" status --output json > "$scratch/status.json" 2>"$scratch/status.log"
-
 phase=decoder-asset
 bash supabase/functions/api/prepare-image-decoder.sh
+
+phase=local-stack-start
+touch "$scratch/stack-started"
+if timeout 15m "${cli[@]}" start --exclude edge-runtime,studio,postgres-meta > "$scratch/start.log" 2>&1; then
+  echo 'PASS local stack startup'
+else
+  code=$?
+  node tests/integration/stack-diagnostic.mjs "$scratch/start.log"
+  exit "$code"
+fi
+
+phase=local-stack-status
+if timeout 60s "${cli[@]}" status --output json > "$scratch/status.json" 2>"$scratch/status.log"; then
+  echo 'PASS local stack status'
+else
+  code=$?
+  node tests/integration/stack-diagnostic.mjs "$scratch/status.log" "$scratch/status.json"
+  exit "$code"
+fi
 
 phase=edge-startup
 {
