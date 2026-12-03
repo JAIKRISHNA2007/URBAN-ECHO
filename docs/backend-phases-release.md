@@ -1,0 +1,11 @@
+# Stages 4–8 release sequence
+
+1. Keep Stage 4 postponed until its protected certificate preflight passes and a separate production review approves its pinned migration and Docker-bundled API.
+2. In an isolated staging database with the four prior migrations, apply civic_operations followed by civic_engagement. Verify service-only RPC grants, RLS and immutable receipts. Run the SQL operations suite with fictional data.
+3. Bundle the updated API with its pinned decoder. Verify JWT enforcement, exact CORS, active membership and two-village isolation. Smoke test report review, assignment, resolution, feedback, voting and approved duplicate decisions.
+4. Deploy the reviewed admin routes with live configuration and an approved attributed map style. Test authenticated English and Tamil navigation, own-notification Realtime invalidation and polling fallback against staging. Coordinate citizen login, inbox, reward screens and the existing service worker with their owner.
+5. Enable pg_cron in staging and run supabase/operations/schedule-escalations.sql as the migration owner. Inspect job history and verify an overdue fixture alerts once per recipient and deadline.
+6. For optional push, bind the browser adapter to Firebase Messaging with the existing service worker and public VAPID key. Disable the subscription before logout. Schedule the trusted Node FCM worker with server-only SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and FCM_SERVICE_ACCOUNT_JSON. Verify opt-in, denied permission, invalid-token cleanup and real device receipt in staging before enabling delivery.
+7. Review advisor findings, migration checksums, artifact size, the changed resolution upload path, signed-in browser tests and rollback with owners. Approve production separately. Roll back application artifacts first, unschedule the escalation job and stop the push process if needed. Preserve records and migration history.
+
+Stage 4 preflight guards are pinned to its four-file release. Prepare a distinct release manifest and migration baseline for subsequent stages. Historical map cells aggregate approved public-visible issues on a 0.001-degree grid. Reward policy interprets staff resolution as verification of the initial contribution; review this interpretation before enabling rewards.
