@@ -69,6 +69,17 @@ where i.reference='I-000123000123' and m.user_id='61000000-0000-4000-8000-000000
 insert into media(id,village_id,uploader_id,storage_path,mime_type,byte_size,purpose)
 select media_id,village_id,user_id,concat(village_id,'/',user_id,'/',media_id,'.png'),'image/png',192,'resolution'
 from photo_case;
+create temp table photo_request as select *,jsonb_build_object('issue_id',issue_id,
+ 'expected_version',version,'media_ids',jsonb_build_array(media_id),'action_summary','Repair complete') as payload from photo_case;
+select is((select public.civic_operations(user_id,'resolution_media_prepare',gen_random_uuid(),payload,repeat('a',64))
+ ->'data'->'media'->0->>'media_id' from photo_request),(select media_id::text from photo_request),'staff preparation returns owned reservation');
+select is((select pg_temp.call_op(2,'resolution_media_prepare',payload)->>'error' from photo_request),'forbidden','resident cannot prepare resolution media');
+select is((select pg_temp.call_op(3,'resolution_media_prepare',payload)->>'error' from photo_request),'not_found','neighbor cannot prepare resolution media');
+select is((select public.civic_operations(user_id,'resolution_media_prepare',gen_random_uuid(),
+ payload||jsonb_build_object('expected_version',version-1),repeat('a',64))->>'error' from photo_request),'stale_version','stale preparation rejected');
+select is((select public.civic_operations(user_id,'admin_resolve',gen_random_uuid(),payload,repeat('a',64),'{}')->>'error'
+ from photo_request),'invalid_media','missing verified digest denies attachment');
+select is((select state from media join photo_request p on p.media_id=media.id),'reserved','failed attempts leave evidence unattached');
 create temp table photo_result as select public.civic_operations(user_id,'admin_resolve',gen_random_uuid(),
  jsonb_build_object('issue_id',issue_id,'expected_version',version,'media_ids',jsonb_build_array(media_id),
  'action_summary','Fictional repair photographed'),repeat('a',64),jsonb_build_object(media_id::text,repeat('b',64))) as response

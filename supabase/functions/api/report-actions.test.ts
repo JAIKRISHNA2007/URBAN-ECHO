@@ -348,3 +348,37 @@ Deno.test(
     assert.deepEqual(calls, ['resolution_media_prepare', 'admin_resolve']);
   },
 );
+
+Deno.test(
+  'corrupt resolution evidence never reaches the committing RPC',
+  async () => {
+    const bytes = imageBytes('image/png').slice(0, 16);
+    const calls: string[] = [];
+    const dispatch = createReportActions(
+      async (input) => {
+        calls.push(input.action_name);
+        return {
+          data: {
+            media: [
+              {
+                media_id: mediaId,
+                storage_path: path.replace('.jpg', '.png'),
+                mime_type: 'image/png',
+                byte_size: bytes.length,
+              },
+            ],
+          },
+        };
+      },
+      {
+        ...unusedStorage,
+        download: async () => new Blob([bytes], { type: 'image/png' }),
+      },
+    );
+    assert.deepEqual(
+      await dispatch({ ...request, action_name: 'admin_resolve' }),
+      { error: 'invalid_media' },
+    );
+    assert.deepEqual(calls, ['resolution_media_prepare']);
+  },
+);

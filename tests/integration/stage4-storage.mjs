@@ -218,6 +218,7 @@ async function main() {
     ['authentication', 'AUTHENTICATION'],
     ['request-contract', 'REQUEST_CONTRACT'],
     ['reservation-rpc', 'RESERVATION_RPC'],
+    ['resolution-media-prepare', 'RESOLUTION_MEDIA_PREPARE'],
     ['storage-download', 'STORAGE_DOWNLOAD'],
     ['image-preflight', 'IMAGE_PREFLIGHT'],
     ['wasm-decoder', 'WASM_DECODER'],
@@ -234,16 +235,21 @@ async function main() {
     'unavailable',
     'request_conflict',
     'rate_limited',
+    'invalid_transition',
+    'stale_version',
   ]);
   function reportFailure(result) {
     const code = result.body?.error?.code;
     const stage =
       stages.get(result.stage) ??
       (result.status === 401 ? 'AUTHENTICATION' : 'REPORT_STAGE_UNKNOWN');
-    return `${stage} ${safeCodes.has(code) ? code : 'unknown_code'}`;
+    return `HTTP ${result.status} ${stage} ${safeCodes.has(code) ? code : 'unknown_code'}`;
   }
   const good = (result, label) => {
-    requireThat(result.status === 200 && result.body?.ok === true, label);
+    requireThat(
+      result.status === 200 && result.body?.ok === true,
+      label === 'admin_resolve' ? label + ' ' + reportFailure(result) : label,
+    );
     return result.body.data;
   };
   const denied = (result, code, label) => {
@@ -295,6 +301,22 @@ async function main() {
       'RESIDENT_DENIED',
     );
     await act(administrator, 'admin_staff_list', {});
+    const { verifyDashboard } = await import('./staging-browser.mjs');
+    const dashboardFailures = await checkAll([
+      [
+        'SIGNED_IN_DASHBOARD',
+        async () => {
+          await verifyDashboard({
+            owner,
+            staff,
+            administrator,
+            publicKey,
+            issueId: id,
+          });
+          return true;
+        },
+      ],
+    ]);
     await owner.client.realtime.setAuth(owner.token);
     const channel = owner.client.channel('acceptance-inbox', {
       config: { postgres_changes_options: { wait: true, timeout: 10000 } },
@@ -388,7 +410,6 @@ async function main() {
         expected_version: step.version,
         action_summary: 'Fixture repair complete',
         media_ids: [reservation.media_id],
-        exception_reason: null,
       });
       const media = { media_id: reservation.media_id };
       const signed = await act(staff, 'media_read', media);
@@ -421,7 +442,6 @@ async function main() {
         decision: 'accepted',
         reason: 'Verified',
       });
-      const { verifyDashboard } = await import('./staging-browser.mjs');
       const visible = async (actor) => {
         const { count, error } = await actor.client
           .from('notifications')
@@ -480,20 +500,8 @@ async function main() {
             return observed;
           },
         ],
-        [
-          'SIGNED_IN_DASHBOARD',
-          async () => {
-            await verifyDashboard({
-              owner,
-              staff,
-              administrator,
-              publicKey,
-              issueId: id,
-            });
-            return true;
-          },
-        ],
       ]);
+      failures.push(...dashboardFailures);
       requireThat(!failures.length, failures.join(','));
       console.log(
         'PASS signed-in complaint lifecycle, feedback, rewards, escalation, Realtime and village isolation',

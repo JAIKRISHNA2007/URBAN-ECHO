@@ -280,3 +280,65 @@ Deno.test(
     }
   },
 );
+
+Deno.test(
+  'photo resolution omits the optional exception and rejects an explicit null before RPC',
+  async () => {
+    const { handler, calls } = setup();
+    const photo = {
+      issue_id: actor,
+      expected_version: 3,
+      action_summary: 'Repaired',
+      media_ids: [requestId],
+    };
+    const rejected = await handler(
+      request(
+        'admin_resolve',
+        { ...photo, exception_reason: null },
+        'verified',
+      ),
+    );
+    assert.equal(rejected.status, 400);
+    assert.equal((await rejected.json()).error.code, 'invalid_request');
+    assert.equal(calls.length, 0);
+    await handler(request('admin_resolve', photo, 'verified'));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].input, photo);
+  },
+);
+
+Deno.test(
+  'resolution preparation diagnostics stay local and preserve authorization errors',
+  async () => {
+    for (const localDiagnostics of [true, false]) {
+      const handler = createApiHandler({
+        origins: new Set([origin]),
+        localDiagnostics,
+        verifyUser: async () => actor,
+        sign: async () => 'a'.repeat(64),
+        async run(_, trace) {
+          trace('resolution-media-prepare');
+          return { error: 'not_found' };
+        },
+      });
+      const response = await handler(
+        request(
+          'admin_resolve',
+          {
+            issue_id: actor,
+            expected_version: 3,
+            action_summary: 'Repaired',
+            media_ids: [requestId],
+          },
+          'verified',
+        ),
+      );
+      assert.equal(response.status, 404);
+      assert.equal((await response.json()).error.code, 'not_found');
+      assert.equal(
+        response.headers.get('x-civic-report-stage'),
+        localDiagnostics ? 'resolution-media-prepare' : null,
+      );
+    }
+  },
+);

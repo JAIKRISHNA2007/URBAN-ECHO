@@ -85,6 +85,7 @@ export type ReportStage =
   | 'authentication'
   | 'request-contract'
   | 'reservation-rpc'
+  | 'resolution-media-prepare'
   | 'storage-download'
   | 'image-preflight'
   | 'wasm-decoder'
@@ -184,7 +185,7 @@ export function createApiHandler(deps: ApiDependencies) {
       return failure('invalid_request');
     }
     const isReport = z
-      .object({ action: z.literal('report_create') })
+      .object({ action: z.enum(['report_create', 'admin_resolve']) })
       .safeParse(body).success;
     const trace: ReportTrace = (next) => {
       if (deps.localDiagnostics && isReport) stage = next;

@@ -61,7 +61,11 @@ export function createReportActions(
         trace?.('attachment-rpc');
         return call({ ...input, ai_enabled: aiEnabled });
       }
-      trace?.('reservation-rpc');
+      trace?.(
+        input.action_name === 'admin_resolve'
+          ? 'resolution-media-prepare'
+          : 'reservation-rpc',
+      );
       const prepared = unpack(
         await call({
           ...input,
