@@ -53,6 +53,8 @@ jobs:
       - name: Install pinned project dependencies
         timeout-minutes: 10
         run: npm ci
+      - name: Install Chromium for signed-in browser tests
+        run: npx --no-install playwright install chromium
       - name: Run signed-in local acceptance
         timeout-minutes: 32
         run: bash tests/integration/stage4-storage.sh staging

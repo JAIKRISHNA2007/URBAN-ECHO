@@ -385,6 +385,14 @@ async function main() {
       );
       for (let i = 0; i < 30 && !observed; i++) await sleep(500);
       requireThat(observed, 'REALTIME_DELIVERY');
+      const { verifyDashboard } = await import('./staging-browser.mjs');
+      await verifyDashboard({
+        owner,
+        staff,
+        administrator,
+        publicKey,
+        issueId: id,
+      });
       console.log(
         'PASS signed-in complaint lifecycle, feedback, rewards, escalation, Realtime and village isolation',
       );
