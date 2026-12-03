@@ -1,6 +1,6 @@
 import './messages';
 import { useEffect, useState } from 'react';
-import { Link, Navigate, Outlet } from 'react-router-dom';
+import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import {
   QueryClient,
   QueryClientProvider,
@@ -94,11 +94,16 @@ function Navigation({ admin }: { admin: boolean }) {
   if (admin)
     paths.push(['/admin/staff', 'staff'], ['/admin/settings', 'settings']);
   return (
-    <nav className="flex flex-wrap gap-3">
+    <nav aria-label={t('navigation')} className="flex flex-wrap gap-3">
       {paths.map(([path, key]) => (
-        <Link className="min-h-11 underline" key={path} to={path}>
+        <NavLink
+          end={path === '/admin'}
+          className="inline-flex min-h-11 items-center underline aria-[current=page]:font-bold"
+          key={path}
+          to={path}
+        >
           {t(key)}
-        </Link>
+        </NavLink>
       ))}
     </nav>
   );

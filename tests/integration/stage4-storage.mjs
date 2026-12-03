@@ -370,13 +370,43 @@ async function main() {
         sql('select civic_private.escalate_overdue()') === '0',
         'ESCALATION_REPLAY',
       );
-      const resolved = await act(administrator, 'admin_resolve', {
+      const afterPhoto = fixture(png);
+      const reservation = await act(staff, 'upload_reserve', {
+        purpose: 'resolution',
+        mime_type: png,
+        byte_size: afterPhoto.length,
+      });
+      const transfer = await staff.storage.uploadToSignedUrl(
+        reservation.storage_path,
+        reservation.upload_token,
+        blob(afterPhoto, png),
+        { contentType: png, upsert: false },
+      );
+      requireThat(!transfer.error, 'AFTER_PHOTO_UPLOAD');
+      const resolved = await act(staff, 'admin_resolve', {
         issue_id: id,
         expected_version: step.version,
         action_summary: 'Fixture repair complete',
-        media_ids: [],
-        exception_reason: 'Fixture camera unavailable',
+        media_ids: [reservation.media_id],
+        exception_reason: null,
       });
+      const media = { media_id: reservation.media_id };
+      const signed = await act(staff, 'media_read', media);
+      const download = await localFetch(localSignedDownload(signed.url));
+      requireThat(
+        download.ok &&
+          digest(Buffer.from(await download.arrayBuffer())) ===
+            digest(afterPhoto),
+        'AFTER_PHOTO_READBACK',
+      );
+      denied(
+        await call(outside, 'media_read', media),
+        'not_found',
+        'AFTER_PHOTO_ISOLATION',
+      );
+      console.log(
+        'PASS signed staff resolution photo, byte-for-byte download and village isolation',
+      );
       const feedback = await act(owner, 'feedback_create', {
         issue_id: id,
         resolution_id: resolved.resolution_id,

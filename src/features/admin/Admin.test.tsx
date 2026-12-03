@@ -61,6 +61,9 @@ describe('village administration', () => {
   it('requests the selected filter and displays an honest empty state', async () => {
     const calls = renderAs('staff', '/admin/issues');
     expect(await screen.findByText('No matching records')).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Complaints', current: 'page' }),
+    ).toBeVisible();
     await userEvent.selectOptions(screen.getByLabelText('Category'), 'roads');
     await waitFor(() =>
       expect(calls).toHaveBeenCalledWith(

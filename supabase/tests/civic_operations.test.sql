@@ -59,5 +59,22 @@ select is(jsonb_array_length(pg_temp.call_op(3,'feed_list')->'data'->'items'),0,
 select is(pg_temp.call_op(2,'vote_set',(select jsonb_build_object('issue_id',p->>'issue_id','supported',true) from case_payload))->'data'->>'vote_count','1','support recorded once');
 select is(pg_temp.call_op(2,'vote_set',(select jsonb_build_object('issue_id',p->>'issue_id','supported',true) from case_payload))->'data'->>'vote_count','1','retry returns same support count');
 select is(pg_temp.call_op(3,'admin_duplicate_decide',(select jsonb_build_object('report_id',id,'candidate_issue_id',issue_id,'decision','accepted') from reports limit 1))->>'error','not_found','other village cannot decide a duplicate');
+-- Exercise the resolution transaction independently of Storage signing and decoding.
+update issues set status='in_progress' where reference='I-000123000123';
+update memberships set role='staff' where user_id='61000000-0000-4000-8000-000000000001';
+create temp table photo_case as
+select i.id as issue_id,i.version,gen_random_uuid() as media_id,m.user_id,m.village_id
+from issues i join memberships m on m.village_id=i.village_id
+where i.reference='I-000123000123' and m.user_id='61000000-0000-4000-8000-000000000001';
+insert into media(id,village_id,uploader_id,storage_path,mime_type,byte_size,purpose)
+select media_id,village_id,user_id,concat(village_id,'/',user_id,'/',media_id,'.png'),'image/png',192,'resolution'
+from photo_case;
+create temp table photo_result as select public.civic_operations(user_id,'admin_resolve',gen_random_uuid(),
+ jsonb_build_object('issue_id',issue_id,'expected_version',version,'media_ids',jsonb_build_array(media_id),
+ 'action_summary','Fictional repair photographed'),repeat('a',64),jsonb_build_object(media_id::text,repeat('b',64))) as response
+ from photo_case;
+select is((select response->'data'->>'status' from photo_result),'resolved','staff can resolve with verified proof');
+select ok(exists(select from media m join photo_case f on f.media_id=m.id join resolutions r on r.id=m.resolution_id
+ where r.issue_id=f.issue_id and m.state='attached' and m.sha256=repeat('b',64)),'proof attached to the correct resolution with verified digest');
 select * from finish();
 rollback;

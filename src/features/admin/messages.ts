@@ -13,6 +13,7 @@ const labels = {
   accepted: ['Accept', 'ஏற்றுக்கொள்'],
   confirmed: ['Confirmed', 'உறுதிப்படுத்தப்பட்டது'],
   reopen_requested: ['Reopening requested', 'மீண்டும் திறக்கக் கோரப்பட்டது'],
+  navigation: ['Panchayat navigation', 'ஊராட்சி வழிசெலுத்தல்'],
   overview: ['Overview', 'கண்ணோட்டம்'],
   issues: ['Complaints', 'புகார்கள்'],
   map: ['Reported issue density', 'புகார் அடர்த்தி'],

@@ -56,6 +56,27 @@ export async function verifyDashboard({
           await expect(
             page.getByRole('heading', { name: 'Village members' }),
           ).toBeVisible();
+        if (actor === administrator && allowed) {
+          const toggle = page.getByRole('button', { name: /^Language:/i });
+          await toggle.focus();
+          await page.keyboard.press('Enter');
+          await expect(page.locator('html')).toHaveAttribute('lang', 'ta');
+          await expect(
+            page.getByRole('heading', { name: 'கிராம உறுப்பினர்கள்' }),
+          ).toBeVisible();
+          for (const width of [360, 768, 1280]) {
+            await page.setViewportSize({ width, height: 844 });
+            await expect
+              .poll(() =>
+                page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth <=
+                    document.documentElement.clientWidth,
+                ),
+              )
+              .toBe(true);
+          }
+        }
       } finally {
         await context.close();
       }
