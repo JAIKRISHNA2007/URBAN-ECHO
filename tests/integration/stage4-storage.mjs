@@ -1,3 +1,4 @@
+import { checkAll } from './staging-checks.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -294,7 +295,16 @@ async function main() {
       'RESIDENT_DENIED',
     );
     await act(administrator, 'admin_staff_list', {});
-    const channel = owner.client.channel('acceptance-inbox');
+    await owner.client.realtime.setAuth(owner.token);
+    const channel = owner.client.channel('acceptance-inbox', {
+      config: { postgres_changes_options: { wait: true, timeout: 10000 } },
+    });
+    let streamError = false;
+    let eventCount = 0;
+    channel.on('system', {}, (event) => {
+      if (event.extension === 'postgres_changes' && event.status === 'error')
+        streamError = true;
+    });
     let observed = false;
     channel.on(
       'postgres_changes',
@@ -305,19 +315,21 @@ async function main() {
         filter: 'user_id=eq.' + owner.id,
       },
       (change) => {
+        eventCount++;
         if (change.new.issue_id === id && change.new.user_id === owner.id)
           observed = true;
       },
     );
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new IntegrationFailure('REALTIME_SUBSCRIBE')),
-        15000,
-      );
+    const joined = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 15000);
       channel.subscribe((status) => {
+        if (['TIMED_OUT', 'CHANNEL_ERROR', 'CLOSED'].includes(status)) {
+          clearTimeout(timer);
+          resolve(false);
+        }
         if (status === 'SUBSCRIBED') {
           clearTimeout(timer);
-          resolve();
+          resolve(true);
         }
       });
     });
@@ -379,20 +391,80 @@ async function main() {
         decision: 'accepted',
         reason: 'Verified',
       });
-      requireThat(
-        (await act(owner, 'rewards_get', {})).points === 12,
-        'REWARD_BALANCE',
-      );
-      for (let i = 0; i < 30 && !observed; i++) await sleep(500);
-      requireThat(observed, 'REALTIME_DELIVERY');
       const { verifyDashboard } = await import('./staging-browser.mjs');
-      await verifyDashboard({
-        owner,
-        staff,
-        administrator,
-        publicKey,
-        issueId: id,
-      });
+      const visible = async (actor) => {
+        const { count, error } = await actor.client
+          .from('notifications')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', owner.id)
+          .eq('issue_id', id);
+        if (error) throw new Error();
+        return count;
+      };
+      const failures = await checkAll([
+        [
+          'REWARD_BALANCE',
+          async () => (await act(owner, 'rewards_get', {})).points === 12,
+        ],
+        ['REALTIME_SUBSCRIPTION_READY', () => joined],
+        [
+          'REALTIME_PUBLICATION',
+          () =>
+            sql(
+              "select exists(select from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='notifications')",
+            ) === 't',
+        ],
+        [
+          'REALTIME_LOGICAL_REPLICATION',
+          () => sql('show wal_level') === 'logical',
+        ],
+        [
+          'REALTIME_RECIPIENT_ROWS',
+          () =>
+            Number(
+              sql(
+                "select count(*) from public.notifications where user_id='" +
+                  owner.id +
+                  "' and issue_id='" +
+                  id +
+                  "'",
+              ),
+            ) > 0,
+        ],
+        ['REALTIME_OWNER_SELECT', async () => (await visible(owner)) > 0],
+        [
+          'REALTIME_OTHER_VILLAGE_DENIED',
+          async () => (await visible(outside)) === 0,
+        ],
+        [
+          'REALTIME_DELIVERY',
+          async () => {
+            for (let i = 0; joined && i < 30 && !observed; i++)
+              await sleep(500);
+            console.log(
+              'Realtime callback count',
+              eventCount,
+              'server error observed',
+              streamError,
+            );
+            return observed;
+          },
+        ],
+        [
+          'SIGNED_IN_DASHBOARD',
+          async () => {
+            await verifyDashboard({
+              owner,
+              staff,
+              administrator,
+              publicKey,
+              issueId: id,
+            });
+            return true;
+          },
+        ],
+      ]);
+      requireThat(!failures.length, failures.join(','));
       console.log(
         'PASS signed-in complaint lifecycle, feedback, rewards, escalation, Realtime and village isolation',
       );

@@ -107,6 +107,7 @@ export function createLiveApiClient(
       if (!supabase) return () => {};
       const channel = supabase.channel(
         'own-notifications-' + crypto.randomUUID(),
+        { config: { postgres_changes_options: { wait: true } } },
       );
       for (const event of ['INSERT', 'UPDATE'] as const) {
         channel.on(
@@ -120,7 +121,9 @@ export function createLiveApiClient(
           invalidate,
         );
       }
-      channel.subscribe();
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') invalidate();
+      });
       return () => {
         void supabase.removeChannel(channel);
       };
