@@ -68,7 +68,7 @@ export function Analytics({ map = false }: { map?: boolean }) {
         </label>
       </div>
       {!valid || q.isError ? (
-        <p role="alert">{t('failed')}</p>
+        <p role="alert">{t(valid ? 'failed' : 'invalidDateRange')}</p>
       ) : !d ? (
         <p>{t('loading')}</p>
       ) : map ? (
@@ -106,6 +106,13 @@ export function Analytics({ map = false }: { map?: boolean }) {
             ) : (
               t('empty')
             )}
+            <ul aria-label={t('category')}>
+              {d.by_category.map((row) => (
+                <li key={row.category}>
+                  {t(row.category)} · {row.count}
+                </li>
+              ))}
+            </ul>
             {d.by_status.map((s) => (
               <p key={s.status}>
                 {t(s.status)} · {s.count}

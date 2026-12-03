@@ -48,7 +48,7 @@ function Members({ settings }: { settings: boolean }) {
                 ))}
               </select>
             </label>
-            <label>
+            <label className="inline-flex min-h-11 items-center gap-2">
               <input
                 name="active"
                 defaultChecked={person.active}

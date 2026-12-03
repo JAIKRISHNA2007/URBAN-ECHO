@@ -35,6 +35,10 @@ const labels = {
   total: ['Total', 'மொத்தம்'],
   open: ['Open', 'நிலுவை'],
   resolved: ['Resolved', 'தீர்க்கப்பட்டது'],
+  invalidDateRange: [
+    'Choose an end date after the start date.',
+    'தொடக்கத் தேதிக்குப் பிந்தைய முடிவுத் தேதியைத் தேர்ந்தெடுக்கவும்.',
+  ],
   from: ['From', 'தொடக்கம்'],
   to: ['Until (exclusive)', 'முடிவு (உட்படாது)'],
   reason: ['Reason', 'காரணம்'],

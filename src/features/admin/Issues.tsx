@@ -48,7 +48,7 @@ export function Issues() {
             </select>
           </label>
         ))}
-        <label>
+        <label className="inline-flex min-h-11 items-center gap-2">
           <input
             type="checkbox"
             checked={!!filters.overdue}
@@ -72,7 +72,10 @@ export function Issues() {
           {!list.data.items.length && <p>{t('empty')}</p>}
           {list.data.items.map((i) => (
             <Card key={i.issue_id}>
-              <Link className="underline" to={'/admin/issues/' + i.issue_id}>
+              <Link
+                className="inline-flex min-h-11 items-center underline"
+                to={'/admin/issues/' + i.issue_id}
+              >
                 {i.reference} · {t(i.category)}
               </Link>
               <p>
