@@ -6,6 +6,20 @@ import {
   resultSchema,
 } from '../_shared/contracts/api.ts';
 
+export const operations = [
+  'feed_list',
+  'vote_set',
+  'admin_duplicate_decide',
+  'feedback_create',
+  'admin_feedback_decide',
+  'admin_analytics',
+  'admin_team_set',
+  'admin_routing_set',
+  'admin_routing_list',
+  'notifications_list',
+  'notification_read',
+] as const;
+
 const actions = [
   'me',
   'join_village',
@@ -23,6 +37,11 @@ const actions = [
   'admin_review',
   'admin_assign',
   'admin_transition',
+  'admin_resolve',
+  'push_register',
+  'push_unregister',
+  'rewards_get',
+  ...operations,
 ] as const;
 export type Action = (typeof actions)[number];
 
@@ -42,6 +61,8 @@ const errors = {
 type ErrorCode = keyof typeof errors;
 
 const mutations = new Set<Action>([
+  'admin_duplicate_decide',
+  'vote_set',
   'join_village',
   'profile_update',
   'admin_membership_set',
@@ -50,6 +71,14 @@ const mutations = new Set<Action>([
   'admin_review',
   'admin_assign',
   'admin_transition',
+  'admin_resolve',
+  'push_register',
+  'push_unregister',
+  'admin_team_set',
+  'admin_routing_set',
+  'notification_read',
+  'feedback_create',
+  'admin_feedback_decide',
 ]);
 
 export type ReportStage =

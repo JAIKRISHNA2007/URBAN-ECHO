@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 
-import { createApiHandler } from './handler.ts';
+import { operations, createApiHandler } from './handler.ts';
 import { createReportActions } from './report-actions.ts';
 import { createUserVerifier } from './verify-user.ts';
 
@@ -59,6 +59,28 @@ for (const origin of origins) {
 const storage = db.storage.from('issue-media');
 const reportActions = createReportActions(
   async (input) => {
+    if (
+      input.action_name === 'admin_resolve' ||
+      input.action_name === 'resolution_media_prepare'
+    ) {
+      const {
+        actor_id,
+        action_name,
+        operation_id,
+        payload_hash,
+        verified_media,
+      } = input;
+      const { data, error } = await db.rpc('civic_operations', {
+        actor_id,
+        action_name,
+        operation_id,
+        payload_hash,
+        input: input.input,
+        verified_media,
+      });
+      if (error) throw error;
+      return data;
+    }
     const { data, error } = await db.rpc('civic_report_action', input);
     if (error) throw error;
     return data;
@@ -121,6 +143,20 @@ Deno.serve(
       ).join('');
     },
     async run(input, trace) {
+      if (
+        ['push_register', 'push_unregister', 'rewards_get'].includes(
+          input.action_name,
+        )
+      ) {
+        const { data, error } = await db.rpc('civic_engagement', input);
+        if (error) throw error;
+        return data;
+      }
+      if (operations.some((action) => action === input.action_name)) {
+        const { data, error } = await db.rpc('civic_operations', input);
+        if (error) throw error;
+        return data;
+      }
       if (
         ![
           'me',

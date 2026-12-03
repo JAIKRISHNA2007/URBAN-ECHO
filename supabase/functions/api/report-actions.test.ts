@@ -310,3 +310,41 @@ Deno.test(
     }
   },
 );
+
+Deno.test(
+  'resolution evidence uses the staff-only preparation before decoding and hashing',
+  async () => {
+    const bytes = imageBytes('image/png');
+    const calls: string[] = [];
+    const dispatch = createReportActions(
+      async (input) => {
+        calls.push(input.action_name);
+        if (input.action_name === 'resolution_media_prepare')
+          return {
+            data: {
+              media: [
+                {
+                  media_id: mediaId,
+                  storage_path: path,
+                  mime_type: 'image/png',
+                  byte_size: bytes.length,
+                },
+              ],
+            },
+          };
+        assert.match(input.verified_media?.[mediaId] ?? '', /^[a-f0-9]{64}$/);
+        return { data: { status: 'resolved' } };
+      },
+      {
+        ...unusedStorage,
+        download: () =>
+          Promise.resolve(new Blob([bytes], { type: 'image/png' })),
+      },
+    );
+    assert.deepEqual(
+      await dispatch({ ...request, action_name: 'admin_resolve' }),
+      { data: { status: 'resolved' } },
+    );
+    assert.deepEqual(calls, ['resolution_media_prepare', 'admin_resolve']);
+  },
+);

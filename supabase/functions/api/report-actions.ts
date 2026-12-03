@@ -4,7 +4,10 @@ import type { ActionInput, ReportTrace } from './handler.ts';
 import { isValidImage, maxImageBytes } from './image-validation.ts';
 
 type InternalAction = Omit<ActionInput, 'action_name'> & {
-  action_name: ActionInput['action_name'] | 'report_media_prepare';
+  action_name:
+    | ActionInput['action_name']
+    | 'report_media_prepare'
+    | 'resolution_media_prepare';
   verified_media?: Record<string, string>;
   ai_enabled?: boolean;
 };
@@ -47,7 +50,10 @@ export function createReportActions(
 ) {
   let validatingMedia = false;
   return async (input: ActionInput, trace?: ReportTrace): Promise<unknown> => {
-    if (input.action_name === 'report_create') {
+    if (
+      input.action_name === 'report_create' ||
+      input.action_name === 'admin_resolve'
+    ) {
       if (
         !Array.isArray(input.input.media_ids) ||
         !input.input.media_ids.length
@@ -57,7 +63,13 @@ export function createReportActions(
       }
       trace?.('reservation-rpc');
       const prepared = unpack(
-        await call({ ...input, action_name: 'report_media_prepare' }),
+        await call({
+          ...input,
+          action_name:
+            input.action_name === 'admin_resolve'
+              ? 'resolution_media_prepare'
+              : 'report_media_prepare',
+        }),
       );
       if ('error' in prepared) return prepared;
 
