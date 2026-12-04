@@ -1,7 +1,7 @@
 name: Stage 4 production deployment
 on:
   push:
-    tags: [civic-stage4-e7d8b9b-retry3]
+    tags: [civic-stage4-e7d8b9b-release1]
 permissions:
   contents: read
 concurrency:
@@ -12,9 +12,10 @@ jobs:
   deploy:
     if: >-
       github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
-      github.ref == 'refs/tags/civic-stage4-e7d8b9b-retry3' &&
+      github.ref == 'refs/tags/civic-stage4-e7d8b9b-release1' &&
       toJSON(github.event.created) == 'true' &&
       toJSON(github.event.deleted) == 'false' &&
+      github.run_number == '4' &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
