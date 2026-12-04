@@ -1,0 +1,79 @@
+name: Stage 4 API recovery
+on:
+  push:
+    tags: [civic-stage4-api-e7d8b9b-recovery1]
+permissions:
+  contents: read
+concurrency:
+  group: civic-connect-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
+      github.ref == 'refs/tags/civic-stage4-api-e7d8b9b-recovery1' &&
+      toJSON(github.event.created) == 'true' &&
+      toJSON(github.event.deleted) == 'false' &&
+      github.run_number == '1' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: civic-connect-stage4
+    env:
+      RELEASE: e7d8b9bb0c6a1678001bc070dd208302fbceeb25
+      PROJECT: ryhkgewtloifyohswxhk
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: e7d8b9bb0c6a1678001bc070dd208302fbceeb25
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: .deployment-control
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+      - name: Verify release and build offline
+        run: |
+          set -euo pipefail
+          export SUPABASE_HOME="$RUNNER_TEMP/civic-supabase"
+          test "$(git rev-parse HEAD)" = "$RELEASE"
+          test -z "$(git status --porcelain -- . ':(exclude).deployment-control')"
+          root=$(docker info --format '{{.DockerRootDir}}')
+          for path in "$PWD" "$root"; do
+            test "$(sudo -n df -PB1 -- "$path" | awk 'NR==2 {print $4}')" -ge 10737418240
+          done
+          npm ci
+          test "$(./node_modules/.bin/supabase --version)" = 3.4.0
+          bash supabase/functions/api/prepare-image-decoder.sh
+          temp=$(mktemp -d)
+          trap 'rm -rf -- "$temp"' EXIT
+          chmod 777 "$temp"
+          docker run --rm -e DENO_NO_PACKAGE_JSON=1 \
+            --mount "type=bind,source=$PWD,target=$PWD,readonly" \
+            --mount "type=bind,source=$temp,target=$temp" -w "$PWD" \
+            public.ecr.aws/supabase/edge-runtime@sha256:2b418245cc8298f109df3c905cfe9508f0ecc71a2e3a2aabcc495d893839d502 \
+            bundle --entrypoint "$PWD/supabase/functions/api/index.ts" --output "$temp/api.eszip" \
+            --static "$PWD/supabase/functions/api/image-decoder.wasm.br" \
+            --static "$PWD/supabase/functions/api/decoder-assets/LICENSE" \
+            --static "$PWD/supabase/functions/api/decoder-assets/NOTICE"
+          node .deployment-control/.github/scripts/stage4-ezbr.mjs "$temp/api.eszip" "$RUNNER_TEMP/stage4-api.ezbr"
+      - name: Verify partially deployed baseline and update existing api
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          CIVIC_DB_URL: ${{ secrets.CIVIC_DB_URL }}
+        run: |
+          set -euo pipefail
+          export SUPABASE_HOME="$RUNNER_TEMP/civic-supabase"
+          umask 077
+          temp=$(mktemp -d)
+          trap 'rm -rf -- "$temp"' EXIT
+          source .deployment-control/.github/scripts/stage4-production-preflight.sh edge-recovery
+          # The sole write is a PATCH of the verified Docker artifact to the existing api.
+          unset CIVIC_DB_URL
+          node .deployment-control/.github/scripts/stage4-edge-update.mjs "$RUNNER_TEMP/stage4-api.ezbr"
+          cli_read functions functions list --remote="$PROJECT" --output json
+          node .deployment-control/.github/scripts/check-api.mjs "$temp/functions" deployed

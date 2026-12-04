@@ -408,3 +408,30 @@ and direct private-read denial. Cleanup passed. The earlier full run covers
 the two-hour expiry and remaining Storage and workflow cases. No validation
 limits or image decoder bytes changed between those checks.
 [Offline release check](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/46429119665)
+
+### API-only recovery after run 47350693796
+
+Production recorded version 20261130052954. The CLI statement digest is
+`365d98c20a7e360b7f02121b30df29e911d725dcb71296dd252112c69580ed2a`.
+Preserve all four entries. The historical migration workflow is exhausted.
+
+The original CLI invocation omitted hosted mutation consent. Pinned CLI 3.4.0
+accepts the hidden Docker flag, but an unattended invocation without consent
+exits before bundling or upload. Reproduced using fictional credentials,
+a dummy project and a loopback API address. The production job discarded
+its temporary CLI stderr, so its original provider output is unavailable.
+
+The dedicated recovery workflow pins the same release and Docker image and
+checks the reviewed ESZip, embedded decoder and compressed artifact digest.
+It uses the single-function binary PATCH endpoint used by the pinned CLI's
+Docker updater. This avoids the CLI's automatic source-upload fallback when
+Docker becomes unavailable. It requires Edge Function write access on the
+existing token. It has no migration, source-upload, create or prune command.
+All database queries run inside read-only transactions. After an ambiguous
+transport failure, inspect the live version and artifact metadata before any
+further action. Never print a token, provider response body or connection URI.
+After success verify version, JWT, exact-origin CORS, scoped reads and Edge logs
+without creating production records.
+
+Proposed first-attempt recovery tag: `civic-stage4-api-e7d8b9b-recovery1`.
+Retain the protected environment, independent approval and existing secrets.

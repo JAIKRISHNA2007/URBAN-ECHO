@@ -105,12 +105,26 @@ test "${#migrations[@]}" = 4 || fail 'unexpected local migration count'
 test "${migrations[3]}" = supabase/migrations/20261130052954_civic_reports.sql || fail 'unexpected Stage 4 migration filename'
 printf '%s  %s\n' 32c7eaa2a98dfa10f50c8a1bf85c902bce2ec876fcb6c8da48cc051bd04d47bd "${migrations[3]}" | sha256sum --check --status || fail 'Stage 4 source checksum mismatch'
 recorded=$(history) || fail 'cannot read hosted migration checksums'
-test "$recorded" = "$(expected_history "${migrations[@]:0:3}")" || fail 'hosted migration baseline or checksum mismatch'
+expected=$(expected_history "${migrations[@]:0:3}")
+case "${1:-pending}" in
+  pending) ;;
+  edge-recovery)
+    # Digest of the CLI-split SQL statements recorded by the successful production migration.
+    expected+=$'\n20261130052954 civic_reports 365d98c20a7e360b7f02121b30df29e911d725dcb71296dd252112c69580ed2a'
+    ;;
+  *) fail 'unknown baseline mode' ;;
+esac
+test "$recorded" = "$expected" || fail 'hosted migration baseline or checksum mismatch'
 test "$(db -c "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and relrowsecurity")" = 19 || fail 'hosted RLS baseline check failed'
 sig='public.civic_report_action(uuid,text,uuid,jsonb,text,jsonb,boolean)'
-test "$(db -c "select to_regprocedure('$sig') is null")" = t || fail 'Stage 4 RPC already exists or check failed'
-test "$(db -c "select has_schema_privilege(current_user,'public','create') and has_schema_privilege(current_user,'civic_private','create')")" = t || fail 'database role lacks schema CREATE privileges'
-pass 'migration checksums, pending release, RLS baseline and database privileges'
+if [[ "${1:-pending}" == edge-recovery ]]; then
+  test "$(db -c "select has_function_privilege('service_role','$sig','execute') and not has_function_privilege('anon','$sig','execute') and not has_function_privilege('authenticated','$sig','execute')")" = t || fail 'Stage 4 RPC permissions mismatch'
+  pass 'exact four-migration baseline, RLS and Stage 4 RPC permissions'
+else
+  test "$(db -c "select to_regprocedure('$sig') is null")" = t || fail 'Stage 4 RPC already exists or check failed'
+  test "$(db -c "select has_schema_privilege(current_user,'public','create') and has_schema_privilege(current_user,'civic_private','create')")" = t || fail 'database role lacks schema CREATE privileges'
+  pass 'migration checksums, pending release, RLS baseline and database privileges'
+fi
 
 cli=./node_modules/.bin/supabase
 test "$("$cli" --version 2>"$temp/cli.err")" = 3.4.0 || fail 'expected Supabase CLI 3.4.0'
