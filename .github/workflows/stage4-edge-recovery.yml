@@ -1,7 +1,7 @@
 name: Stage 4 API recovery
 on:
   push:
-    tags: [civic-stage4-api-e7d8b9b-recovery1]
+    tags: [civic-stage4-api-e7d8b9b-recovery2]
 permissions:
   contents: read
 concurrency:
@@ -12,10 +12,10 @@ jobs:
   deploy:
     if: >-
       github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
-      github.ref == 'refs/tags/civic-stage4-api-e7d8b9b-recovery1' &&
+      github.ref == 'refs/tags/civic-stage4-api-e7d8b9b-recovery2' &&
       toJSON(github.event.created) == 'true' &&
       toJSON(github.event.deleted) == 'false' &&
-      github.run_number == '1' &&
+      github.run_number == '2' &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 25

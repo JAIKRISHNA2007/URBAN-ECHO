@@ -64,3 +64,32 @@ test('recovery workflow uses only the recovery preflight and existing function u
     /db push|functions deploy|migration (up|repair)|no-verify-jwt/,
   );
 });
+
+test('403 diagnostics disclose only the recognized permission, with a bounded response', async () => {
+  for (const [payload, expected] of [
+    [{ missing_permissions: ['edge_functions_write', 'private-detail'] }, true],
+    [{ error: { missing_permissions: ['edge_functions_write'] } }, true],
+    [{ message: 'edge_functions_write private-detail' }, false],
+    [{ missing_permissions: 'edge_functions_write' }, false],
+    [
+      {
+        missing_permissions: ['edge_functions_write'],
+        message: 'x'.repeat(8192),
+      },
+      false,
+    ],
+  ]) {
+    await assert.rejects(
+      send(
+        Buffer.alloc(0),
+        'fixture',
+        async () => new Response(JSON.stringify(payload), { status: 403 }),
+      ),
+      (e) =>
+        e.message ===
+        (expected
+          ? 'HTTP 403 missing_permissions: edge_functions_write'
+          : 'HTTP 403 write permission or project policy denied'),
+    );
+  }
+});
