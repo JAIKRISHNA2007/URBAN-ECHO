@@ -35,10 +35,10 @@ function check(ok) {
   if (!ok) throw new Error();
   console.log("PASS " + step);
 }
-async function action(name) {
+async function action(name, payload = {}) {
   const id = crypto.randomUUID();
   const { data, error, response } = await client.functions.invoke("api", {
-    body: { api_version: 1, request_id: id, action: name, payload: {} },
+    body: { api_version: 1, request_id: id, action: name, payload },
   });
   if (error || response?.status !== 200 || data?.ok !== true || data.request_id !== id) {
     throw new Error();
@@ -64,6 +64,13 @@ try {
     directory.items[0].display_name === "Admin" &&
     directory.items[0].role === "admin" && directory.items[0].active === true &&
     directory.teams?.length === 0);
+
+  for (const name of ["my_reports", "admin_issues"]) {
+    step = name + " returned an authorized Stage 4 page";
+    const page = await action(name, { limit: 1 });
+    check(Array.isArray(page.items) && page.items.length <= 1 &&
+      (page.next_cursor === null || typeof page.next_cursor === "string"));
+  }
 
   step = "direct application table read was denied";
   const direct = await client.from("memberships").select("user_id").limit(1);

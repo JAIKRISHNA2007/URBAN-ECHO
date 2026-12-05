@@ -3,10 +3,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assertArtifact, digest } from './stage4-edge-artifact.mjs';
+import {
+  assertArtifact,
+  consolidatedDigest,
+  digest,
+} from './stage4-edge-artifact.mjs';
 
 const ref = 'ryhkgewtloifyohswxhk';
-export function updateUrl() {
+export function updateUrl(consolidated = false) {
   const url = new URL(
     'https://api.supabase.com/v1/projects/' + ref + '/functions/api',
   );
@@ -19,7 +23,10 @@ export function updateUrl() {
       pathToFileURL(resolve('supabase/functions/api', file)).href,
     );
   url.searchParams.set('verify_jwt', 'true');
-  url.searchParams.set('ezbr_sha256', digest);
+  url.searchParams.set(
+    'ezbr_sha256',
+    consolidated ? consolidatedDigest : digest,
+  );
   return url;
 }
 class UploadStatusError extends Error {}
@@ -51,8 +58,8 @@ async function missingWriteGrant(response) {
   }
 }
 
-export async function send(body, token, transport) {
-  const response = await transport(updateUrl(), {
+export async function send(body, token, transport, consolidated = false) {
+  const response = await transport(updateUrl(consolidated), {
     method: 'PATCH',
     redirect: 'error',
     signal: AbortSignal.timeout(90000),
@@ -90,11 +97,12 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const body = readFileSync(process.argv[2]);
-  assertArtifact(body);
+  const consolidated = process.argv[3] === 'consolidated';
+  assertArtifact(body, consolidated);
   if (process.env.PROJECT !== ref || !process.env.SUPABASE_ACCESS_TOKEN)
     throw new Error('Project or credential precondition failed');
   try {
-    await send(body, process.env.SUPABASE_ACCESS_TOKEN, fetch);
+    await send(body, process.env.SUPABASE_ACCESS_TOKEN, fetch, consolidated);
   } catch (error) {
     console.error(
       '::error::' +

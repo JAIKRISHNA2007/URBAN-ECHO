@@ -1,5 +1,48 @@
 # Stages 4–8 release sequence
 
+## Current release decision — 5 December 2026
+
+Stage 4 production recovery succeeded in [run 47533032875](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/47533032875).
+Supabase independently returned ACTIVE v4, JWT verification enabled and EZBR SHA-256
+`a1c2f0ce57d7633daaea7f86653c3d12506687d2083240139749b2aa9dd4661d`.
+All four migration versions are present. All 19 application tables have RLS enabled;
+the reporting RPC is service-only, the issue-media bucket is private and notifications
+are published. Approved-origin OPTIONS returned 204 with the exact loopback origin;
+unapproved-origin OPTIONS returned 403 without an allow-origin header. Missing and
+invalid JWTs both returned 401 from the gateway (wildcard CORS on the error response).
+The checked Edge logs had zero BOOT_ERROR messages after deployment.
+
+**Outstanding signed-in check:** in a trusted private terminal in this checkout,
+run `bash scripts/verify-somangalam-admin.sh`. Use masked credential entry.
+It checks me, the existing bootstrap directory, my_reports, admin_issues, direct
+RLS denial and logout without printing payloads. Return only PASS/FAIL labels.
+The management token cannot establish a user session. Production complaint creation,
+photo uploads and mutations remain covered by isolated evidence, not live writes.
+
+**Advisor review:** intentional deny-by-default tables have no client policy.
+The security-definer warnings include public.rls_auto_enable(), an event-trigger
+function. Verify its platform ownership before any grant change. Review leaked
+password protection before a public pilot. Unindexed foreign keys and unused
+indexes are informational; use measured plans and production volume to prioritize.
+
+## Consolidated backend release candidate
+
+Release source `f990e039da89c6a6dfdacc0cb8888e990325b410` is pinned independently
+of the workflow revision. [Credential-free measurement run](https://github.com/JAIKRISHNA2007/URBAN-ECHO/actions/runs/47533599394)
+used CLI 3.4.0 and the digest-pinned Docker Edge Runtime. Raw ESZip 19,997,434 bytes;
+embedded decoder 4,744,421 bytes; compressed upload 6,256,886 bytes; SHA-256
+`11e028724d5eca53ca258f848c08537378e5cb4349688c2f64db23b1cb45cd03`.
+The release job rebuilds and verifies these values before any write.
+
+1. Complete signed-in acceptance. Confirm the documented reward rules: +10 to the earliest canonical report on resolution, +2 for accepted feedback, with the reviewed reversals. Installing engagement activates reward triggers. Confirm recovery access and preserve the v4 artifact manifest and dashboard release.
+2. Use one exact tag `civic-stages5-8-f990e03` in the existing environment, with self-review prevention and administrator bypass disabled. Obtain explicit approval for both migrations and the one binary update. On activation the independent reviewer reviews one protected job. Reuse the existing environment token and TLS-verified database URI. No new secrets are required.
+3. The job checks the four-entry history, v4 digest, permissions, new object names and exact two-file dry run. It applies civic_operations followed by civic_engagement, verifies history, RLS and RPC permissions, then updates the existing api once and checks ACTIVE v5, JWT and the measured digest.
+4. After release, check me, village-scoped admin queue, notifications_list, admin_analytics and rewards_get using authorized existing sessions. Verify approved/unapproved CORS, 401/403 responses, logs and advisors. Compare API 5xx rates and analytics latency with staging; avoid production test records.
+5. Release the matching dashboard through its owning team's hosting pipeline after backend verification. Native Tamil and assistive-technology review, map provider terms/attribution and citizen integration remain owner sign-offs. Cron is currently absent in production. Enable it and install the reviewed 15-minute escalation job only after SLA/notification approval. Keep AI and Firebase delivery disabled until their own integrations are accepted.
+6. Stop on any failure. Read migration history and live API metadata first. If only operations is recorded, retain it and review an engagement-only roll-forward. If both migrations are recorded and upload fails, recover only the API. If v5 fails functional checks, stop scheduling/delivery and use a separately authorized protected binary restoration of the reviewed v4 digest; verify its new version and keep both migration records. Restoring v4 does not disable reward/outbox triggers. Review a forward database correction if those affect records. Do not rerun the tag.
+
+## Historical preparation and evidence
+
 1. Keep Stage 4 postponed until its protected certificate preflight passes and a separate production review approves its pinned migration and Docker-bundled API.
 2. In an isolated staging database with the four prior migrations, apply civic_operations followed by civic_engagement. Verify service-only RPC grants, RLS and immutable receipts. Run the SQL operations suite with fictional data.
 3. Bundle the updated API with its pinned decoder. Verify JWT enforcement, exact CORS, active membership and two-village isolation. Smoke test report review, assignment, resolution, feedback, voting and approved duplicate decisions.

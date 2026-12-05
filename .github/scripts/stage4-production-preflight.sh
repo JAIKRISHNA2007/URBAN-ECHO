@@ -4,7 +4,9 @@ fail() { printf '::error::Stage 4 preflight: %s\n' "$1" >&2; exit 1; }
 pass() { printf 'PASS: %s\n' "$1"; }
 
 [[ "$PROJECT" == ryhkgewtloifyohswxhk ]] || fail 'unexpected project reference'
-[[ "$(git rev-parse HEAD)" == e7d8b9bb0c6a1678001bc070dd208302fbceeb25 ]] || fail 'release SHA mismatch'
+expected_release=e7d8b9bb0c6a1678001bc070dd208302fbceeb25
+if [[ "${1:-pending}" == consolidated ]]; then expected_release=f990e039da89c6a6dfdacc0cb8888e990325b410; fi
+[[ "$(git rev-parse HEAD)" == "$expected_release" ]] || fail 'release SHA mismatch'
 test -n "${SUPABASE_ACCESS_TOKEN:-}" || fail 'SUPABASE_ACCESS_TOKEN is unavailable'
 test -n "${CIVIC_DB_URL:-}" || fail 'CIVIC_DB_URL is unavailable'
 pass 'both environment credentials are present'
@@ -101,14 +103,16 @@ expected_history() {
   done
 }
 migrations=(supabase/migrations/*.sql)
-test "${#migrations[@]}" = 4 || fail 'unexpected local migration count'
+expected_count=4
+if [[ "${1:-pending}" == consolidated ]]; then expected_count=6; fi
+test "${#migrations[@]}" = "$expected_count" || fail 'unexpected local migration count'
 test "${migrations[3]}" = supabase/migrations/20261130052954_civic_reports.sql || fail 'unexpected Stage 4 migration filename'
 printf '%s  %s\n' 32c7eaa2a98dfa10f50c8a1bf85c902bce2ec876fcb6c8da48cc051bd04d47bd "${migrations[3]}" | sha256sum --check --status || fail 'Stage 4 source checksum mismatch'
 recorded=$(history) || fail 'cannot read hosted migration checksums'
 expected=$(expected_history "${migrations[@]:0:3}")
 case "${1:-pending}" in
   pending) ;;
-  edge-recovery)
+  edge-recovery|consolidated)
     # Digest of the CLI-split SQL statements recorded by the successful production migration.
     expected+=$'\n20261130052954 civic_reports 365d98c20a7e360b7f02121b30df29e911d725dcb71296dd252112c69580ed2a'
     ;;
@@ -117,7 +121,7 @@ esac
 test "$recorded" = "$expected" || fail 'hosted migration baseline or checksum mismatch'
 test "$(db -c "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and relrowsecurity")" = 19 || fail 'hosted RLS baseline check failed'
 sig='public.civic_report_action(uuid,text,uuid,jsonb,text,jsonb,boolean)'
-if [[ "${1:-pending}" == edge-recovery ]]; then
+if [[ "${1:-pending}" != pending ]]; then
   test "$(db -c "select has_function_privilege('service_role','$sig','execute') and not has_function_privilege('anon','$sig','execute') and not has_function_privilege('authenticated','$sig','execute')")" = t || fail 'Stage 4 RPC permissions mismatch'
   pass 'exact four-migration baseline, RLS and Stage 4 RPC permissions'
 else
@@ -143,7 +147,9 @@ cli_read() {
   fi
 }
 cli_read functions functions list --remote="$PROJECT" --output json
-node .deployment-control/.github/scripts/check-api.mjs "$temp/functions" baseline || fail 'api metadata validation failed'
+api_mode=baseline
+if [[ "${1:-pending}" == consolidated ]]; then api_mode=stage4-live; fi
+node .deployment-control/.github/scripts/check-api.mjs "$temp/functions" "$api_mode" || fail 'api metadata validation failed'
 cli_read secrets secrets list --remote="$PROJECT"
 if grep -Eq 'AI_ENABLED|CIVIC_LOCAL_MEDIA_DIAGNOSTICS' "$temp/secrets"; then
   fail 'AI or diagnostics secret is present'
