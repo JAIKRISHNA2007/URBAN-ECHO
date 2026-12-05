@@ -1,0 +1,59 @@
+name: Measure consolidated backend release
+on:
+  push:
+    branches: [feature/backend]
+    paths: [.github/workflows/measure-consolidated.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: >-
+      github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
+      github.event.repository.private == false &&
+      github.event.before == 'f990e039da89c6a6dfdacc0cb8888e990325b410' &&
+      github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RELEASE: f990e039da89c6a6dfdacc0cb8888e990325b410
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: f990e039da89c6a6dfdacc0cb8888e990325b410
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+      - name: Verify release and build offline
+        run: |
+          set -euo pipefail
+          export SUPABASE_HOME="$RUNNER_TEMP/civic-supabase"
+          test "$(git rev-parse HEAD)" = "$RELEASE"
+          test -z "$(git status --porcelain -- . ':(exclude).deployment-control')"
+          root=$(docker info --format '{{.DockerRootDir}}')
+          for path in "$PWD" "$root"; do
+            test "$(sudo -n df -PB1 -- "$path" | awk 'NR==2 {print $4}')" -ge 10737418240
+          done
+          npm ci
+          test "$(./node_modules/.bin/supabase --version)" = 3.4.0
+          bash supabase/functions/api/prepare-image-decoder.sh
+          temp=$(mktemp -d)
+          trap 'rm -rf -- "$temp"' EXIT
+          chmod 777 "$temp"
+          docker run --rm -e DENO_NO_PACKAGE_JSON=1 \
+            --mount "type=bind,source=$PWD,target=$PWD,readonly" \
+            --mount "type=bind,source=$temp,target=$temp" -w "$PWD" \
+            public.ecr.aws/supabase/edge-runtime@sha256:2b418245cc8298f109df3c905cfe9508f0ecc71a2e3a2aabcc495d893839d502 \
+            bundle --entrypoint "$PWD/supabase/functions/api/index.ts" --output "$temp/api.eszip" \
+            --static "$PWD/supabase/functions/api/image-decoder.wasm.br" \
+            --static "$PWD/supabase/functions/api/decoder-assets/LICENSE" \
+            --static "$PWD/supabase/functions/api/decoder-assets/NOTICE"
+          node - "$temp/api.eszip" <<'JS'
+          const fs=require('node:fs'), z=require('node:zlib'), crypto=require('node:crypto');
+          const raw=fs.readFileSync(process.argv[2]);
+          const wasm=fs.readFileSync('supabase/functions/api/image-decoder.wasm.br');
+          if (wasm.length!==4744421 || !raw.includes(wasm)) throw Error('Decoder mismatch');
+          const body=Buffer.concat([Buffer.from('EZBR'),z.brotliCompressSync(raw,{params:{[z.constants.BROTLI_PARAM_QUALITY]:6}})]);
+          if(body.length>=20000000) throw Error('Upload budget exceeded');
+          console.log('MEASURED',raw.length,wasm.length,body.length,crypto.createHash('sha256').update(body).digest('hex'));
+          JS
