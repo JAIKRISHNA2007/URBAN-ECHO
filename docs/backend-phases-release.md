@@ -12,12 +12,20 @@ unapproved-origin OPTIONS returned 403 without an allow-origin header. Missing a
 invalid JWTs both returned 401 from the gateway (wildcard CORS on the error response).
 The checked Edge logs had zero BOOT_ERROR messages after deployment.
 
-**Outstanding signed-in check:** in a trusted private terminal in this checkout,
-run `bash scripts/verify-somangalam-admin.sh`. Use masked credential entry.
-It checks me, the existing bootstrap directory, my_reports, admin_issues, direct
-RLS denial and logout without printing payloads. Return only PASS/FAIL labels.
-The management token cannot establish a user session. Production complaint creation,
-photo uploads and mutations remain covered by isolated evidence, not live writes.
+**Pending administrator acceptance.** Use the
+[private browser procedure](backend-bootstrap.md#browser-only-check). Require
+seven PASS lines for password login, Somangalam administrator identity,
+bootstrap directory, my_reports, admin_issues, direct membership read denial
+and session logout. Record only the result labels. The offline notebook
+tests exercise the verifier itself. Production complaint creation, photo uploads
+and mutations remain covered by isolated staging evidence.
+
+**Reward policy approved.** The project owner confirmed team agreement on the
+policy implemented by the pinned engagement migration. At resolution the earliest
+report on the canonical issue earns 10 points. Each accepted feedback entry earns
+2 points. Repeated events cannot duplicate awards. Withdrawing acceptance reverses
+that feedback award. Rejection reverses outstanding awards on the issue through
+append-only ledger entries. Installing engagement activates these triggers.
 
 **Advisor review:** intentional deny-by-default tables have no client policy.
 The security-definer warnings include public.rls_auto_enable(), an event-trigger
@@ -34,12 +42,34 @@ embedded decoder 4,744,421 bytes; compressed upload 6,256,886 bytes; SHA-256
 `11e028724d5eca53ca258f848c08537378e5cb4349688c2f64db23b1cb45cd03`.
 The release job rebuilds and verifies these values before any write.
 
-1. Complete signed-in acceptance. Confirm the documented reward rules: +10 to the earliest canonical report on resolution, +2 for accepted feedback, with the reviewed reversals. Installing engagement activates reward triggers. Confirm recovery access and preserve the v4 artifact manifest and dashboard release.
-2. Use one exact tag `civic-stages5-8-f990e03` in the existing environment, with self-review prevention and administrator bypass disabled. Obtain explicit approval for both migrations and the one binary update. On activation the independent reviewer reviews one protected job. Reuse the existing environment token and TLS-verified database URI. No new secrets are required.
+1. Complete the private signed-in check. Confirm recovery access and preserve the v4 artifact manifest and dashboard release.
+2. The exact tag rule `civic-stages5-8-f990e03` is present in `civic-connect-stage4`. Independent review is required, self-review is prevented and administrator bypass is disabled. Recheck the protections, unused tag and reviewed workflow revision `dd7d1fb912f594974faa3f1f1ffd84c6bbf9aab4` before activation. Obtain explicit approval for both migrations and the binary update. The independent reviewer then reviews one protected job. Reuse the existing environment token and TLS-verified database URI.
 3. The job checks the four-entry history, v4 digest, permissions, new object names and exact two-file dry run. It applies civic_operations followed by civic_engagement, verifies history, RLS and RPC permissions, then updates the existing api once and checks ACTIVE v5, JWT and the measured digest.
 4. After release, check me, village-scoped admin queue, notifications_list, admin_analytics and rewards_get using authorized existing sessions. Verify approved/unapproved CORS, 401/403 responses, logs and advisors. Compare API 5xx rates and analytics latency with staging; avoid production test records.
 5. Release the matching dashboard through its owning team's hosting pipeline after backend verification. Native Tamil and assistive-technology review, map provider terms/attribution and citizen integration remain owner sign-offs. Cron is currently absent in production. Enable it and install the reviewed 15-minute escalation job only after SLA/notification approval. Keep AI and Firebase delivery disabled until their own integrations are accepted.
 6. Stop on any failure. Read migration history and live API metadata first. If only operations is recorded, retain it and review an engagement-only roll-forward. If both migrations are recorded and upload fails, recover only the API. If v5 fails functional checks, stop scheduling/delivery and use a separately authorized protected binary restoration of the reviewed v4 digest; verify its new version and keep both migration records. Restoring v4 does not disable reward/outbox triggers. Review a forward database correction if those affect records. Do not rerun the tag.
+
+### Migration acceptance evidence
+
+The workflow checks both SQL file digests before applying, preserves the first
+four history entries and checks the new versions and names. Also compare the two
+new hosted statement digests after migration. The expected values below come
+from the [CLI 3.4.0 statement splitter](https://github.com/supabase/cli/blob/ac6b3b6b68d76e1a70d5f9b0073fea7524b80374/apps/cli/src/command-internal/sql-split.ts)
+on the pinned sources. The same calculation reproduced the recorded Stage 4
+digest. Hosted verification of these two entries is pending.
+
+- `20261202090000 civic_operations` — 11 statements, SHA-256 `e1c432ec1384a84f9a20e4f24c6a2eeafef1149a99195c6d331154b7a9f030e7`
+- `20261202090100 civic_engagement` — 25 statements, SHA-256 `6f4db2036fc04217963a1e58c310e17f5962dcbdca1568f0b8a09e9cfa650737`
+
+```sql
+select version, name, cardinality(statements) as statement_count,
+       encode(sha256(convert_to(array_to_string(statements, chr(10)), 'UTF8')), 'hex') as digest
+from supabase_migrations.schema_migrations
+where version in ('20261202090000', '20261202090100')
+order by version;
+```
+
+Stop acceptance on any discrepancy and inspect history before any further action.
 
 ## Historical preparation and evidence
 
@@ -51,7 +81,7 @@ The release job rebuilds and verifies these values before any write.
 6. For optional push, bind the browser adapter to Firebase Messaging with the existing service worker and public VAPID key. Disable the subscription before logout. Schedule the trusted Node FCM worker with server-only SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and FCM_SERVICE_ACCOUNT_JSON. Verify opt-in, denied permission, invalid-token cleanup and real device receipt in staging before enabling delivery.
 7. Review advisor findings, migration checksums, artifact size, the changed resolution upload path, signed-in browser tests and rollback with owners. Approve production separately. Roll back application artifacts first, unschedule the escalation job and stop the push process if needed. Preserve records and migration history.
 
-Stage 4 preflight guards are pinned to its four-file release. Prepare a distinct release manifest and migration baseline for subsequent stages. Historical map cells aggregate approved public-visible issues on a 0.001-degree grid. Reward policy interprets staff resolution as verification of the initial contribution; review this interpretation before enabling rewards.
+Stage 4 preflight guards are pinned to its four-file release. The subsequent release uses its own manifest and migration baseline. Historical map cells aggregate approved public-visible issues on a 0.001-degree grid. The team approved staff resolution as verification of the initial contribution.
 
 ## Production gates and dependency order
 

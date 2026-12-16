@@ -132,11 +132,42 @@ notifications, still subject to its existing RLS policy.
 
 ### Administrator sign-in verification
 
-Live administrator testing remains pending. The Codex session has no private
-credential-entry handoff available, so no administrator login was attempted.
-The administrator can run `bash scripts/verify-somangalam-admin.sh` from an
-existing trusted Bash terminal with the repository dependencies installed.
-Run it privately and share only the PASS or FAIL lines.
+The live Somangalam check is pending. The administrator runs it privately
+before the Stages 5–8 release. The test creates and signs out one Supabase
+Auth session. All application actions are reads.
+
+#### Browser-only check
+
+1. Open the [administrator notebook](../scripts/verify-somangalam-admin.ipynb)
+   at the reviewed commit in Google Colab. The pinned link uses
+   `https://colab.research.google.com/github/JAIKRISHNA2007/URBAN-ECHO/blob/<full-commit-sha>/scripts/verify-somangalam-admin.ipynb`.
+   Use your own browser and a fresh, private CPU runtime. Google operates the
+   runtime and processes credentials in memory. Keep Drive, sharing and AI
+   assistants disconnected. The notebook needs no installs or repository access.
+2. In [Supabase API Keys](https://supabase.com/dashboard/project/ryhkgewtloifyohswxhk/settings/api-keys),
+   locate the project's publishable key. Run the one code cell once.
+   Use only its masked prompts for the `sb_publishable_` key, administrator
+   email and application password. Stop if the prompt is unmasked.
+3. Wait for logout. Return only the fixed PASS or FAIL lines. Keep credentials,
+   notebook contents, screenshots, network traces and session data private.
+   Select **Runtime → Disconnect and delete runtime**. If logout fails or was
+   interrupted after sign-in, review the session in Auth before another attempt.
+4. Require all seven PASS lines and zero FAIL lines. An unexpected directory
+   requires reconciliation with the approved roster. The notebook checks the
+   live backend from its runtime. Browser-origin CORS and dashboard acceptance
+   have separate evidence.
+
+The cell uses the Jupyter kernel's masked input channel, a fixed project host,
+certificate and hostname verification, and no redirects or automatic retries.
+It keeps the access token in function scope and discards the refresh token.
+It attempts local-scope logout even after a failed read. HTTP 204 confirms
+logout for this session. An issued JWT can remain valid until its expiry.
+Offline regression command: `python3 -B tests/integration/test_admin_notebook.py`.
+
+#### Equivalent private terminal check
+
+The administrator can also run `bash scripts/verify-somangalam-admin.sh` from
+an existing trusted Bash terminal with the repository dependencies installed.
 
 1. Use a trusted terminal with working TLS and the repository's pinned
    Supabase client. Cloud Chromium's certificate trust issue remains pending.
@@ -157,14 +188,16 @@ Run it privately and share only the PASS or FAIL lines.
    Somangalam and the `admin` role. Expect the directory to contain only the
    current Somangalam admin and no teams at bootstrap. Report only statuses
    and pass/fail checks.
-4. Sign out the test session locally and verify the client session is empty.
+4. Check `my_reports` and `admin_issues` with a one-item page limit. Require
+   successful v1 envelopes with matching request IDs and valid pagination.
+   A direct one-row `memberships` query must return HTTP 403, PostgreSQL
+   code `42501` and no data. An empty successful response fails this check.
+5. Sign out the test session locally and verify the client session is empty.
    Stop on any failure. Do not repeat login attempts automatically.
 
 ## Enrollment and isolation test plan
 
-Personal administrator login is deferred until a trusted interactive
-environment is available. The college project does not require a local
-installation on the administrator's laptop.
+Keep the personal administrator check separate from fictional enrollment tests.
 
 ### Preferred isolated test
 
