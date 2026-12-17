@@ -12,13 +12,18 @@ unapproved-origin OPTIONS returned 403 without an allow-origin header. Missing a
 invalid JWTs both returned 401 from the gateway (wildcard CORS on the error response).
 The checked Edge logs had zero BOOT_ERROR messages after deployment.
 
-**Pending administrator acceptance.** Use the
-[private browser procedure](backend-bootstrap.md#browser-only-check). Require
-seven PASS lines for password login, Somangalam administrator identity,
-bootstrap directory, my_reports, admin_issues, direct membership read denial
-and session logout. Record only the result labels. The offline notebook
-tests exercise the verifier itself. Production complaint creation, photo uploads
-and mutations remain covered by isolated staging evidence.
+**Stage 4 administrator acceptance complete.** The Somangalam administrator
+reported seven passes in the private notebook pinned to `1bc95809a1e0ace5a9c0a812e47df32aedcfe4ec`.
+The checks covered password sign-in, identity, staff directory, own reports,
+admin queue, direct membership-table denial and logout.
+
+After project resume, the Management API reports ACTIVE version 5 with JWT
+verification enabled. Its EZBR digest matches the Stage 4 recovery digest
+above, and its function ID and update timestamp match the pre-resume listing.
+The listings establish the version change but do not identify the internal
+event that incremented it. The proposed consolidated guard requires this
+exact version and digest before migration and version 6 with the consolidated
+digest after the single update.
 
 **Reward policy approved.** The project owner confirmed team agreement on the
 policy implemented by the pinned engagement migration. At resolution the earliest
@@ -42,12 +47,12 @@ embedded decoder 4,744,421 bytes; compressed upload 6,256,886 bytes; SHA-256
 `11e028724d5eca53ca258f848c08537378e5cb4349688c2f64db23b1cb45cd03`.
 The release job rebuilds and verifies these values before any write.
 
-1. Complete the private signed-in check. Confirm recovery access and preserve the v4 artifact manifest and dashboard release.
-2. The exact tag rule `civic-stages5-8-f990e03` is present in `civic-connect-stage4`. Independent review is required, self-review is prevented and administrator bypass is disabled. Recheck the protections, unused tag and reviewed workflow revision `dd7d1fb912f594974faa3f1f1ffd84c6bbf9aab4` before activation. Obtain explicit approval for both migrations and the binary update. The independent reviewer then reviews one protected job. Reuse the existing environment token and TLS-verified database URI.
-3. The job checks the four-entry history, v4 digest, permissions, new object names and exact two-file dry run. It applies civic_operations followed by civic_engagement, verifies history, RLS and RPC permissions, then updates the existing api once and checks ACTIVE v5, JWT and the measured digest.
+1. Confirm recovery access and preserve the v4 artifact manifest and dashboard release.
+2. The exact tag rule `civic-stages5-8-f990e03` is present in `civic-connect-stage4`. Independent review is required, self-review is prevented and administrator bypass is disabled. Recheck the protections, unused tag and reviewed workflow revision containing the corrected guard before activation. Obtain explicit approval for both migrations and the binary update. The independent reviewer then reviews one protected job. Reuse the existing environment token and TLS-verified database URI.
+3. The job checks the four-entry history, v5 Stage 4 digest, permissions, new object names and exact two-file dry run. It applies civic_operations followed by civic_engagement, verifies history, RLS and RPC permissions, then updates the existing api once and checks ACTIVE v6, JWT and the measured digest.
 4. After release, check me, village-scoped admin queue, notifications_list, admin_analytics and rewards_get using authorized existing sessions. Verify approved/unapproved CORS, 401/403 responses, logs and advisors. Compare API 5xx rates and analytics latency with staging; avoid production test records.
 5. Release the matching dashboard through its owning team's hosting pipeline after backend verification. Native Tamil and assistive-technology review, map provider terms/attribution and citizen integration remain owner sign-offs. Cron is currently absent in production. Enable it and install the reviewed 15-minute escalation job only after SLA/notification approval. Keep AI and Firebase delivery disabled until their own integrations are accepted.
-6. Stop on any failure. Read migration history and live API metadata first. If only operations is recorded, retain it and review an engagement-only roll-forward. If both migrations are recorded and upload fails, recover only the API. If v5 fails functional checks, stop scheduling/delivery and use a separately authorized protected binary restoration of the reviewed v4 digest; verify its new version and keep both migration records. Restoring v4 does not disable reward/outbox triggers. Review a forward database correction if those affect records. Do not rerun the tag.
+6. Stop on any failure. Read migration history and live API metadata first. If only operations is recorded, retain it and review an engagement-only roll-forward. If both migrations are recorded and upload fails, recover only the API. If v6 fails functional checks, stop scheduling/delivery and use a separately authorized protected binary restoration of the reviewed v4 digest; verify its new version and keep both migration records. Restoring v4 does not disable reward/outbox triggers. Review a forward database correction if those affect records. Do not rerun the tag.
 
 ### Migration acceptance evidence
 

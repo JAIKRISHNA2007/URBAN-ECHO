@@ -32,12 +32,16 @@ if check; then exit 1; fi
 test "$(wc -l <"$scratch/calls")" = 2
 for mode in stage4-live consolidated-live; do
   if [[ "$mode" == stage4-live ]]; then
-    v=4; digest=a1c2f0ce57d7633daaea7f86653c3d12506687d2083240139749b2aa9dd4661d
+    v=5; digest=a1c2f0ce57d7633daaea7f86653c3d12506687d2083240139749b2aa9dd4661d
   else
-    v=5; digest=11e028724d5eca53ca258f848c08537378e5cb4349688c2f64db23b1cb45cd03
+    v=6; digest=11e028724d5eca53ca258f848c08537378e5cb4349688c2f64db23b1cb45cd03
   fi
   printf '[{"slug":"api","status":"ACTIVE","version":%s,"verify_jwt":true,"ezbr_sha256":"%s"}]' "$v" "$digest" >"$scratch/functions"
   node .github/scripts/check-api.mjs "$scratch/functions" "$mode"
+  for wrong_version in "$((v-1))" "$((v+1))"; do
+    sed "s/\"version\":$v/\"version\":$wrong_version/" "$scratch/functions" >"$scratch/drift"
+    if node .github/scripts/check-api.mjs "$scratch/drift" "$mode" >/dev/null 2>&1; then exit 1; fi
+  done
   sed -i 's/"ezbr_sha256":"/"ezbr_sha256":"bad/' "$scratch/functions"
   if node .github/scripts/check-api.mjs "$scratch/functions" "$mode" >/dev/null 2>&1; then exit 1; fi
 done

@@ -132,9 +132,9 @@ notifications, still subject to its existing RLS policy.
 
 ### Administrator sign-in verification
 
-The live Somangalam check is pending. The administrator runs it privately
-before the Stages 5–8 release. The test creates and signs out one Supabase
-Auth session. All application actions are reads.
+The administrator confirmed all seven live checks passed using the pinned
+Colab notebook at `1bc95809a1e0ace5a9c0a812e47df32aedcfe4ec`. Stage 4
+administrator acceptance is complete, including direct table denial and logout.
 
 #### Browser-only check
 

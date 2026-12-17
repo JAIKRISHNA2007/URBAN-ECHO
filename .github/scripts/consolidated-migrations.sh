@@ -1,4 +1,4 @@
-# Sourced only after the pinned four-migration, RPC, TLS and v4 binary baseline.
+# Sourced only after the pinned four-migration, RPC, TLS and Stage 4 binary baseline.
 ops=20261202090000_civic_operations
 eng=20261202090100_civic_engagement
 printf '%s  %s\n' 48f03810fa0236c46a0b19e70771a86553fe5ccfbcbef878d1265dcd2fc160c9 "supabase/migrations/$ops.sql" \

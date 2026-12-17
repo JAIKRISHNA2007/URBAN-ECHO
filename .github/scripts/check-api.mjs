@@ -27,7 +27,7 @@ if (process.argv[3] === 'baseline') {
 } else if (['stage4-live', 'consolidated-live'].includes(process.argv[3])) {
   const stage4 = process.argv[3] === 'stage4-live';
   if (
-    api.version !== (stage4 ? 4 : 5) ||
+    api.version !== (stage4 ? 5 : 6) ||
     api.ezbr_sha256 !==
       (stage4
         ? 'a1c2f0ce57d7633daaea7f86653c3d12506687d2083240139749b2aa9dd4661d'
