@@ -1,6 +1,6 @@
 # Staff-review suggestions
 
-evidence.ts defines triage-v1, validates ClassifyOutput using the foundation enums, and accepts the DB port's redacted description and sanitized first image. Signature checks identify JPEG, PNG or WebP. The adapter remains responsible for actual sanitization and current consent. imageHash computes exact-byte SHA-256. reuseFlags marks reuse across distinct issues for a reviewer.
+evidence.ts defines triage-v2, validates ClassifyOutput using the foundation enums, and accepts the DB port's redacted description and sanitized first image. Signature checks identify JPEG, PNG or WebP. The adapter remains responsible for actual sanitization and current consent. imageHash computes exact-byte SHA-256. reuseFlags marks reuse across distinct issues for a reviewer. Triage-v2 clarifies the impact rubric and spam guidance; location uncertainty and reuse are derived locally, not trusted from model output. Live language and severity accuracy remain unmeasured.
 
 groq.ts implements the default Qwen 3.8 27B classifier, using Groq chat completions and strict JSON schema. config.ts selects explicit Gemini failover and optional embeddings. provider.ts shares local output validation and implements the Gemini adapters. transport.ts enforces deadlines, response limits, safe error codes and quota reservations. Provider secrets and redacted evidence stay server-side. The worker README describes environment settings, failover and quota scope.
 

@@ -67,3 +67,64 @@ The project owner selected qwen/qwen3.8-27b as the primary classifier. The verif
 | Integration limits     | Account-specific free access, live responses and language quality remain unmeasured. No provider inference or database operations were run. Cross-isolate application budgets and scheduling still require the backend-owned adapter; provider-wide rate limits apply independently.                                                 |
 
 P1 voice still lacks an implementation. Groq lists Whisper transcription models separately. An audio integration would require consent, duration and format validation and a Tamil evaluation before activation. [Groq speech to text](https://console.groq.com/docs/speech-to-text)
+
+## Standalone AI continuation · 18 December 2026
+
+Base: published feature/ai commit 543faefe194b63a36f1c713ada9e4859b5bfd5f7.
+This was a fresh clone, not the previous Codex workspace. Any old unpushed
+work is unverified. Only Package A paths were edited.
+
+- Refined triage-v2 with an impact-based severity rubric, Tamil/mixed-language
+  guidance and narrower possible-spam guidance. Provider-suggested GPS
+  uncertainty and exact image reuse flags are discarded: those require local
+  evidence checks. All remaining flags are advisory. This is a prompt and
+  review-policy change, not a measured improvement in model accuracy. The
+  backend must persist the active prompt version before integration.
+- Expanded the opt-in classification smoke to six fictional text cases.
+  Added the standalone multimodal worker check with three fictional inputs,
+  synthetic road diagrams, a mock database port, real-provider-capable
+  classification and normalized embedding paths, model provenance, missing
+  vector detection, and an expected-duplicate/distinct-incident diagnosis.
+  No raw vectors or credentials are printed. Existing scores and shared
+  contracts are unchanged. Fixtures are engineering inputs, not photographs
+  or labeled research data.
+- Gemini remains the implemented, explicitly opt-in 768-dimensional text and
+  image embedding path. SigLIP 2 is still a candidate, not selected or
+  benchmarked here: model weights and the required ML runtime are absent,
+  and a production runtime change needs team review. No external provider
+  call was made because approved, no-charge credentials and processor
+  permissions were not available in the local session.
+- P1 voice remains deferred by the P0-first gate. Live embedding and
+  classification checks, an approved embedding choice, and Tamil evaluation
+  are necessary before claiming the individual module finished. Team
+  integration, production and research experiments remain deferred.
+
+### Verification on this workspace
+
+- npm ci succeeded without changing package or lock files. Node 24.24.0
+  (outside the spec's pinned Node 22 range), npm 11.21.3, Deno 2.9.6 and
+  Python 3.12.16. Python installed NumPy 2.3.5, pandas 2.2.3, Matplotlib
+  3.10.8 and scikit-learn 1.8.0, not the research pins.
+- npm typecheck, lint, format:check, test (4 tests), contracts:check and
+  security:secrets passed. Live-mode build passed with the existing
+  large-chunk warning.
+- Deno check --no-lock --sloppy-imports --node-modules-dir=manual --config
+  supabase/functions/deno.json for ai-worker index.ts, smoke.ts and
+  standalone.ts passed. Full Deno test type checking was blocked by the
+  environment's npm @types/node resolution; normal registry loading was
+  unavailable. With local installed dependencies and --no-check,
+  --node-modules-dir=manual, the complete AI/worker runtime suite passed
+  31 tests (27 existing, 4 new). No provider requests were sent.
+- Python evaluator unit tests: 5 passed using installed, non-pinned versions.
+  No research experiment was run.
+- Playwright attempted both existing tests with a temporary local Chromium
+  override. Both failed before page load because the system Chromium
+  launcher references a missing /usr/lib/chromium/chromium executable;
+  browser behavior was not verified in this workspace. No tracked
+  Playwright config was edited.
+
+No push, merge, deployment or remote database operation. No other package
+or project was edited. Pending review: reconcile any earlier local-only
+changes, approve real provider access or approve an isolated SigLIP
+evaluation environment, then run the documented smoke cases before
+production or P1 activation.
