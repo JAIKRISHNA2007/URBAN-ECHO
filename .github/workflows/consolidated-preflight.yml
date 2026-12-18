@@ -1,7 +1,7 @@
 name: Consolidated backend read-only preflight
 on:
   push:
-    tags: [civic-stages5-8-preflight-f990e03-1]
+    tags: [civic-stages5-8-preflight-f990e03-2]
 permissions:
   contents: read
 concurrency:
@@ -12,11 +12,11 @@ jobs:
   preflight:
     if: >-
       github.repository == 'JAIKRISHNA2007/URBAN-ECHO' &&
-      github.ref == 'refs/tags/civic-stages5-8-preflight-f990e03-1' &&
+      github.ref == 'refs/tags/civic-stages5-8-preflight-f990e03-2' &&
       toJSON(github.event.created) == 'true' &&
       toJSON(github.event.deleted) == 'false' &&
       github.event.forced == false &&
-      github.run_number == '1' &&
+      github.run_number == '2' &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
