@@ -136,15 +136,32 @@ docker info >"$temp/docker" 2>&1 || fail 'Docker is unavailable'
 cli_read() {
   local label=$1
   shift
-  if ! "$cli" "$@" >"$temp/$label" 2>"$temp/$label.err"; then
-    if grep -Eiq 'AccessTokenRequiredError|unauthorized|HTTP 401|\(401\)' "$temp/$label" "$temp/$label.err"; then
-      fail "$label rejected Supabase CLI authentication"
-    fi
-    if grep -Eiq 'forbidden|HTTP 403|\(403\)' "$temp/$label" "$temp/$label.err"; then
-      fail "$label denied project read permissions"
-    fi
-    fail "$label failed to complete"
+  local rc
+  "$cli" "$@" >"$temp/$label" 2>"$temp/$label.err" && return 0
+  rc=$?
+  # Classify both private streams. Never echo a provider message or command argument.
+  local -a streams=("$temp/$label" "$temp/$label.err")
+  local category=unclassified
+  if grep -Eiq '(status |HTTP |\()401\b|AccessTokenRequiredError|unauthorized' "${streams[@]}"; then
+    category=authentication
+  elif grep -Eiq '(status |HTTP |\()403\b|forbidden|missing_permissions' "${streams[@]}"; then
+    category=permission
+  elif grep -Eiq '(status |HTTP |\()404\b' "${streams[@]}"; then
+    category=resource_not_found
+  elif grep -Eiq '(status |HTTP |\()429\b|Too Many Requests' "${streams[@]}"; then
+    category=rate_limited
+  elif grep -Eiq '(status |HTTP |\()5[0-9]{2}\b' "${streams[@]}"; then
+    category=upstream_service
+  elif grep -Eiq 'unexpected list functions status 200:|expected function array shape|failed to list functions: SyntaxError' "${streams[@]}"; then
+    category=response_format
+  elif grep -Eiq 'certificate verify|certificate has expired|x509:|CERTIFICATE_VERIFY_FAILED' "${streams[@]}"; then
+    category=tls
+  elif grep -Eiq 'ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|timed out|fetch failed|FunctionsListNetworkError' "${streams[@]}"; then
+    category=network
+  elif grep -Eiq 'MissingOption|UnknownSubcommand|InvalidValue|CliConfigParseError|unknown flag' "${streams[@]}"; then
+    category=cli_configuration
   fi
+  fail "$label CLI read failed (category=$category exit=$rc)"
 }
 cli_read functions functions list --remote="$PROJECT" --output json
 api_mode=baseline
